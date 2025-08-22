@@ -8,9 +8,10 @@ import { IRegistry } from "../interfaces/IRegistry.sol";
 import { ISignatures } from "../interfaces/ISignatures.sol";
 import { INonceManager } from "../interfaces/INonceManager.sol";
 import { IAssetOperations } from "../interfaces/IAssetOperations.sol";
+import { IERC1155 } from "openzeppelin-contracts/token/ERC1155/IERC1155.sol";
 
 import { CalculatorHelper } from "../libraries/CalculatorHelper.sol";
-import { Order, Side, MatchType, OrderStatus } from "../libraries/OrderStructs.sol";
+import { Order, Side, MatchType, OrderStatus, Intent, OrderIntent } from "../libraries/OrderStructs.sol";
 
 /// @title Trading
 /// @notice Implements logic for trading CTF assets
@@ -26,9 +27,9 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
 
     /// @notice Validates an order
     /// @notice order - The order to be validated
-    function validateOrder(Order memory order) public view {
-        bytes32 orderHash = hashOrder(order);
-        _validateOrder(orderHash, order);
+    function validateOrder(OrderIntent memory orderIntent) public view {
+        bytes32 orderHash = hashOrder(orderIntent.order);
+        _validateOrder(orderHash, orderIntent);
     }
 
     /// @notice Cancels an order
@@ -62,15 +63,15 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         emit OrderCancelled(orderHash);
     }
 
-    function _validateOrder(bytes32 orderHash, Order memory order) internal view {
+    function _validateOrder(bytes32 orderHash, OrderIntent memory order) internal view {
         // Validate order expiration
-        if (order.expiration > 0 && order.expiration < block.timestamp) revert OrderExpired();
+        if (order.order.expiration > 0 && order.order.expiration < block.timestamp) revert OrderExpired();
 
         // Validate signature
-        validateOrderSignature(orderHash, order);
+        validateOrderSignature(orderHash, order.order);
 
         // Validate fee
-        if (order.feeRateBps > getMaxFeeRate()) revert FeeTooHigh();
+        if (order.order.feeRateBps > getMaxFeeRate()) revert FeeTooHigh();
 
         // Validate the token to be traded
         validateTokenId(order.tokenId);
@@ -79,40 +80,40 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         if (orderStatus[orderHash].isFilledOrCancelled) revert OrderFilledOrCancelled();
 
         // Validate nonce
-        if (!isValidNonce(order.maker, order.nonce)) revert InvalidNonce();
+        if (!isValidNonce(order.order.maker, order.order.nonce)) revert InvalidNonce();
     }
 
     /// @notice Fills an order against the caller
     /// @param order        - The order to be filled
     /// @param fillAmount   - The amount to be filled, always in terms of the maker amount
     /// @param to           - The address to receive assets from filling the order
-    function _fillOrder(Order memory order, uint256 fillAmount, address to) internal {
+    function _fillOrder(OrderIntent memory order, uint256 fillAmount, address to) internal {
         uint256 making = fillAmount;
         (uint256 taking, bytes32 orderHash) = _performOrderChecks(order, making);
 
         uint256 fee = CalculatorHelper.calculateFee(
-            order.feeRateBps, order.side == Side.BUY ? taking : making, order.makerAmount, order.takerAmount, order.side
+            order.order.feeRateBps, order.side == Side.BUY ? taking : making, order.order.makerAmount, order.order.takerAmount, order.side
         );
 
         (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(order);
 
         // Transfer order proceeds minus fees from msg.sender to order maker
-        _transfer(msg.sender, order.maker, takerAssetId, taking - fee);
+        _transfer(msg.sender, order.order.maker, takerAssetId, taking - fee);
 
         // Transfer makingAmount from order maker to `to`
-        _transfer(order.maker, to, makerAssetId, making);
+        _transfer(order.order.maker, to, makerAssetId, making);
 
         // NOTE: Fees are "collected" by the Operator implicitly,
         // since the fee is deducted from the assets paid by the Operator
 
-        emit OrderFilled(orderHash, order.maker, msg.sender, makerAssetId, takerAssetId, making, taking, fee);
+        emit OrderFilled(orderHash, order.order.maker, msg.sender, makerAssetId, takerAssetId, making, taking, fee);
     }
 
     /// @notice Fills a set of orders against the caller
     /// @param orders       - The order to be filled
     /// @param fillAmounts  - The amounts to be filled, always in terms of the maker amount
     /// @param to           - The address to receive assets from filling the order
-    function _fillOrders(Order[] memory orders, uint256[] memory fillAmounts, address to) internal {
+    function _fillOrders(OrderIntent[] memory orders, uint256[] memory fillAmounts, address to) internal {
         uint256 length = orders.length;
         uint256 i = 0;
         for (; i < length;) {
@@ -130,8 +131,8 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     /// @param takerFillAmount  - The amount to fill on the taker order, in terms of the maker amount
     /// @param makerFillAmounts - The array of amounts to fill on the maker orders, in terms of the maker amount
     function _matchOrders(
-        Order memory takerOrder,
-        Order[] memory makerOrders,
+        OrderIntent memory takerOrder,
+        OrderIntent[] memory makerOrders,
         uint256 takerFillAmount,
         uint256[] memory makerFillAmounts
     ) internal {
@@ -141,38 +142,38 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(takerOrder);
 
         // Transfer takerOrder making amount from taker order to the Exchange
-        _transfer(takerOrder.maker, address(this), makerAssetId, making);
+        _transfer(takerOrder.order.maker, address(this), makerAssetId, making);
 
         // Fill the maker orders
         _fillMakerOrders(takerOrder, makerOrders, makerFillAmounts);
 
         taking = _updateTakingWithSurplus(taking, takerAssetId);
         uint256 fee = CalculatorHelper.calculateFee(
-            takerOrder.feeRateBps, takerOrder.side == Side.BUY ? taking : making, making, taking, takerOrder.side
+            takerOrder.order.feeRateBps, takerOrder.side == Side.BUY ? taking : making, making, taking, takerOrder.side
         );
 
         // Execute transfers
 
         // Transfer order proceeds post fees from the Exchange to the taker order maker
-        _transfer(address(this), takerOrder.maker, takerAssetId, taking - fee);
+        _transfer(address(this), takerOrder.order.maker, takerAssetId, taking - fee);
 
         // Charge the fee to taker order maker, explicitly transferring the fee from the Exchange to the Operator
         _chargeFee(address(this), msg.sender, takerAssetId, fee);
 
         // Refund any leftover tokens pulled from the taker to the taker order
         uint256 refund = _getBalance(makerAssetId);
-        if (refund > 0) _transfer(address(this), takerOrder.maker, makerAssetId, refund);
+        if (refund > 0) _transfer(address(this), takerOrder.order.maker, makerAssetId, refund);
 
         emit OrderFilled(
-            orderHash, takerOrder.maker, address(this), makerAssetId, takerAssetId, making, taking, fee
+            orderHash, takerOrder.order.maker, address(this), makerAssetId, takerAssetId, making, taking, fee
         );
 
-        emit OrdersMatched(orderHash, takerOrder.maker, makerAssetId, takerAssetId, making, taking);
+        emit OrdersMatched(orderHash, takerOrder.order.maker, makerAssetId, takerAssetId, making, taking);
 
         
     }
 
-    function _fillMakerOrders(Order memory takerOrder, Order[] memory makerOrders, uint256[] memory makerFillAmounts)
+    function _fillMakerOrders(OrderIntent memory takerOrder, OrderIntent[] memory makerOrders, uint256[] memory makerFillAmounts)
         internal
     {
         uint256 length = makerOrders.length;
@@ -189,7 +190,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     /// @param takerOrder   - The taker order
     /// @param makerOrder   - The maker order
     /// @param fillAmount   - The fill amount
-    function _fillMakerOrder(Order memory takerOrder, Order memory makerOrder, uint256 fillAmount) internal {
+    function _fillMakerOrder(OrderIntent memory takerOrder, OrderIntent memory makerOrder, uint256 fillAmount) internal {
         MatchType matchType = _deriveMatchType(takerOrder, makerOrder);
 
         // Ensure taker order and maker order match
@@ -198,18 +199,18 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         uint256 making = fillAmount;
         (uint256 taking, bytes32 orderHash) = _performOrderChecks(makerOrder, making);
         uint256 fee = CalculatorHelper.calculateFee(
-            makerOrder.feeRateBps,
+            makerOrder.order.feeRateBps,
             makerOrder.side == Side.BUY ? taking : making,
-            makerOrder.makerAmount,
-            makerOrder.takerAmount,
+            makerOrder.order.makerAmount,
+            makerOrder.order.takerAmount,
             makerOrder.side
         );
         (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(makerOrder);
 
-        _fillFacingExchange(making, taking, makerOrder.maker, makerAssetId, takerAssetId, matchType, fee);
+        _fillFacingExchange(making, taking, makerOrder.order.maker, makerAssetId, takerAssetId, matchType, fee);
 
         emit OrderFilled(
-            orderHash, makerOrder.maker, takerOrder.maker, makerAssetId, takerAssetId, making, taking, fee
+            orderHash, makerOrder.order.maker, takerOrder.order.maker, makerAssetId, takerAssetId, making, taking, fee
         );
     }
 
@@ -219,25 +220,79 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     /// 3) Validates the order
     /// 4) Computes taking amount
     /// 5) Updates the order status in storage
-    /// @param order    - The order being prepared
+    /// @param orderIntent    - The order intent being prepared
     /// @param making   - The amount of the order being filled, in terms of maker amount
-    function _performOrderChecks(Order memory order, uint256 making)
+    function _performOrderChecks(OrderIntent memory orderIntent, uint256 making)
         internal
         returns (uint256 takingAmount, bytes32 orderHash)
     {
-        _validateTaker(order.taker);
+        _validateTaker(orderIntent.order.taker);
 
-        orderHash = hashOrder(order);
+        orderHash = hashOrder(orderIntent.order);
 
         // Validate order
-        _validateOrder(orderHash, order);
+        _validateOrder(orderHash, orderIntent);
+
+        // Validate intent constraints
+        _validateIntentConstraints(orderIntent);
 
         // Calculate taking amount
-        takingAmount = CalculatorHelper.calculateTakingAmount(making, order.makerAmount, order.takerAmount);
+        takingAmount = CalculatorHelper.calculateTakingAmount(making, orderIntent.order.makerAmount, orderIntent.order.takerAmount);
 
         // Update the order status in storage
-        _updateOrderStatus(orderHash, order, making);
+        _updateOrderStatus(orderHash, orderIntent.order, making);
     }
+
+    /// @notice Validates that the user doesn't hold conflicting tokens based on intent and side
+    /// @param orderIntent The order intent to validate
+    function _validateIntentConstraints(OrderIntent memory orderIntent) internal view {
+        // For SHORT intent with BUY side and NO token, ensure user doesn't hold YES token
+        if (orderIntent.order.intent == Intent.SHORT && orderIntent.side == Side.BUY) {
+            uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
+            if (oppositeTokenId != 0) {
+                uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
+                if (userBalance > 0) revert UserHoldsConflictingToken();
+            }
+        }
+        
+        // For SHORT intent with SELL side and YES token, ensure user doesn't hold NO token
+        if (orderIntent.order.intent == Intent.SHORT && orderIntent.side == Side.SELL) {
+            uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
+            if (oppositeTokenId != 0) {
+                uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
+                if (userBalance > 0) revert UserHoldsConflictingToken();
+            }
+        }
+        
+        // For LONG intent with BUY side and YES token, ensure user doesn't hold NO token
+        if (orderIntent.order.intent == Intent.LONG && orderIntent.side == Side.BUY) {
+            uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
+            if (oppositeTokenId != 0) {
+                uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
+                if (userBalance > 0) revert UserHoldsConflictingToken();
+            }
+        }
+        
+        // For LONG intent with SELL side and NO token, ensure user doesn't hold YES token
+        if (orderIntent.order.intent == Intent.LONG && orderIntent.side == Side.SELL) {
+            uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
+            if (oppositeTokenId != 0) {
+                uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
+                if (userBalance > 0) revert UserHoldsConflictingToken();
+            }
+        }
+    }
+
+    /// @notice Gets the opposite token ID for a given token ID
+    /// @param tokenId The token ID to get the opposite for
+    /// @return The opposite token ID, or 0 if not found
+    function _getOppositeTokenId(uint256 tokenId) internal view returns (uint256) {
+        // Use the registry to get the complement (opposite) token
+        return getComplement(tokenId);
+    }
+
+    /// @notice Gets the CTF contract address - must be implemented by the contract that inherits from Trading
+    function getCtfAddress() internal view virtual returns (address);
 
     /// @notice Fills a maker order using the Exchange as the counterparty
     /// @param makingAmount - Amount to be filled in terms of maker amount
@@ -272,15 +327,15 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         _chargeFee(address(this), msg.sender, takerAssetId, fee);
     }
 
-    function _deriveMatchType(Order memory takerOrder, Order memory makerOrder) internal pure returns (MatchType) {
+    function _deriveMatchType(OrderIntent memory takerOrder, OrderIntent memory makerOrder) internal pure returns (MatchType) {
         if (takerOrder.side == Side.BUY && makerOrder.side == Side.BUY) return MatchType.MINT;
         if (takerOrder.side == Side.SELL && makerOrder.side == Side.SELL) return MatchType.MERGE;
         return MatchType.COMPLEMENTARY;
     }
 
-    function _deriveAssetIds(Order memory order) internal pure returns (uint256 makerAssetId, uint256 takerAssetId) {
-        if (order.side == Side.BUY) return (0, order.tokenId);
-        return (order.tokenId, 0);
+    function _deriveAssetIds(OrderIntent memory orderIntent) internal pure returns (uint256 makerAssetId, uint256 takerAssetId) {
+        if (orderIntent.side == Side.BUY) return (0, orderIntent.tokenId);
+        return (orderIntent.tokenId, 0);
     }
 
     /// @notice Executes a CTF call to match orders by minting new Outcome tokens
@@ -317,7 +372,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     /// @notice Ensures the taker and maker orders can be matched against each other
     /// @param takerOrder   - The taker order
     /// @param makerOrder   - The maker order
-    function _validateTakerAndMaker(Order memory takerOrder, Order memory makerOrder, MatchType matchType)
+    function _validateTakerAndMaker(OrderIntent memory takerOrder, OrderIntent memory makerOrder, MatchType matchType)
         internal
         view
     {

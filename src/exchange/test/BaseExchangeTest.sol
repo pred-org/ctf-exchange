@@ -19,7 +19,7 @@ import { ISignaturesEE } from "exchange/interfaces/ISignatures.sol";
 import { IConditionalTokens } from "exchange/interfaces/IConditionalTokens.sol";
 
 import { CalculatorHelper } from "exchange/libraries/CalculatorHelper.sol";
-import { Order, Side, MatchType, OrderStatus, SignatureType } from "exchange/libraries/OrderStructs.sol";
+import { Order, Side, MatchType, OrderStatus, SignatureType, Intent } from "exchange/libraries/OrderStructs.sol";
 
 contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausableEE, ITradingEE, ISignaturesEE {
     mapping(address => mapping(address => mapping(uint256 => uint256))) private _checkpoints1155;
@@ -119,6 +119,7 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
             takerAmount: takerAmount,
             expiration: 0,
             nonce: 0,
+            intent: Intent.LONG, // Default to LONG intent
             feeRateBps: 0,
             signatureType: SignatureType.EOA,
             side: side,
@@ -145,6 +146,30 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
 
         uint256 splitAmount = amount / 2;
         IConditionalTokens(ctf).splitPosition(IERC20(address(usdc)), bytes32(0), conditionId, partition, splitAmount);
+        vm.stopPrank();
+    }
+
+    function _mintSpecificToken(address to, uint256 tokenId, uint256 amount) internal {
+        // For testing, we'll mint the specific token by splitting and then transferring the desired amount
+        uint256[] memory partition = new uint256[](2);
+        partition[0] = 1;
+        partition[1] = 2;
+
+        vm.startPrank(to);
+        approve(address(usdc), address(ctf), type(uint256).max);
+        
+        // Mint both tokens first
+        dealAndApprove(address(usdc), to, address(ctf), amount * 2);
+        IConditionalTokens(ctf).splitPosition(IERC20(address(usdc)), bytes32(0), conditionId, partition, amount);
+        
+        // Transfer the opposite token to a burn address to simulate only having the desired token
+        if (tokenId == yes) {
+            // Keep YES tokens, burn NO tokens
+            IERC1155(address(ctf)).safeTransferFrom(to, address(0), no, amount, "");
+        } else if (tokenId == no) {
+            // Keep NO tokens, burn YES tokens
+            IERC1155(address(ctf)).safeTransferFrom(to, address(0), yes, amount, "");
+        }
         vm.stopPrank();
     }
 

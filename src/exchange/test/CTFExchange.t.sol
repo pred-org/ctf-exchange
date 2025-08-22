@@ -2,7 +2,8 @@
 pragma solidity <0.9.0;
 
 import { BaseExchangeTest } from "exchange/test/BaseExchangeTest.sol";
-import { Order, Side, MatchType, OrderStatus, SignatureType } from "exchange/libraries/OrderStructs.sol";
+import { Order, Side, MatchType, OrderStatus, SignatureType, Intent } from "exchange/libraries/OrderStructs.sol";
+import { IERC1155 } from "openzeppelin-contracts/token/ERC1155/IERC1155.sol";
 
 contract CTFExchangeTest is BaseExchangeTest {
     function testSetup() public {
@@ -656,5 +657,112 @@ contract CTFExchangeTest is BaseExchangeTest {
         // ignore these orders in fee calculation
         uint256 fee = calculateFee(feeRateBps, outcomeTokens, makerAmount, takerAmount, side);
         assertEq(fee, 0);
+    }
+
+    function testIntentValidation() public {
+        // Test SHORT intent with BUY side and NO token - should fail if user holds YES token
+        Order memory shortBuyNoOrder = _createOrder(bob, no, 50_000_000, 100_000_000, Side.BUY);
+        shortBuyNoOrder.intent = Intent.SHORT;
+        shortBuyNoOrder.signature = _signMessage(bobPK, exchange.hashOrder(shortBuyNoOrder));
+
+        // Give bob some YES tokens (conflicting token)
+        _mintSpecificToken(bob, yes, 10_000_000);
+        
+        // Should revert because bob holds YES tokens while trying to SHORT BUY NO tokens
+        vm.expectRevert(UserHoldsConflictingToken.selector);
+        vm.prank(carla);
+        exchange.fillOrder(shortBuyNoOrder, 50_000_000);
+
+        // Remove bob's YES tokens
+        vm.prank(bob);
+        IERC1155(address(ctf)).safeTransferFrom(bob, address(0), yes, 10_000_000, "");
+
+        // Now should succeed
+        vm.prank(carla);
+        exchange.fillOrder(shortBuyNoOrder, 50_000_000);
+    }
+
+    function testIntentValidationLongIntent() public {
+        // Test LONG intent with BUY side and YES token - should fail if user holds NO token
+        Order memory longBuyYesOrder = _createOrder(bob, yes, 50_000_000, 100_000_000, Side.BUY);
+        longBuyYesOrder.intent = Intent.LONG;
+        longBuyYesOrder.signature = _signMessage(bobPK, exchange.hashOrder(longBuyYesOrder));
+
+        // Give bob some NO tokens (conflicting token)
+        _mintSpecificToken(bob, no, 10_000_000);
+        
+        // Should revert because bob holds NO tokens while trying to LONG BUY YES tokens
+        vm.expectRevert(UserHoldsConflictingToken.selector);
+        vm.prank(carla);
+        exchange.fillOrder(longBuyYesOrder, 50_000_000);
+
+        // Remove bob's NO tokens
+        vm.prank(bob);
+        IERC1155(address(ctf)).safeTransferFrom(bob, address(0), no, 10_000_000, "");
+
+        // Now should succeed
+        vm.prank(carla);
+        exchange.fillOrder(longBuyYesOrder, 50_000_000);
+    }
+
+    function testIntentValidationShortSell() public {
+        // Test SHORT intent with SELL side and YES token - should fail if user holds NO token
+        Order memory shortSellYesOrder = _createOrder(bob, yes, 50_000_000, 100_000_000, Side.SELL);
+        shortSellYesOrder.intent = Intent.SHORT;
+        shortSellYesOrder.signature = _signMessage(bobPK, exchange.hashOrder(shortSellYesOrder));
+
+        // Give bob some NO tokens (conflicting token)
+        _mintSpecificToken(bob, no, 10_000_000);
+        
+        // Should revert because bob holds NO tokens while trying to SHORT SELL YES tokens
+        vm.expectRevert(UserHoldsConflictingToken.selector);
+        vm.prank(carla);
+        exchange.fillOrder(shortSellYesOrder, 50_000_000);
+
+        // Remove bob's NO tokens
+        vm.prank(bob);
+        IERC1155(address(ctf)).safeTransferFrom(bob, address(0), no, 10_000_000, "");
+
+        // Now should succeed
+        vm.prank(carla);
+        exchange.fillOrder(shortSellYesOrder, 50_000_000);
+    }
+
+    function testIntentValidationLongSell() public {
+        // Test LONG intent with SELL side and NO token - should fail if user holds YES token
+        Order memory longSellNoOrder = _createOrder(bob, no, 50_000_000, 100_000_000, Side.SELL);
+        longSellNoOrder.intent = Intent.LONG;
+        longSellNoOrder.signature = _signMessage(bobPK, exchange.hashOrder(longSellNoOrder));
+
+        // Give bob some YES tokens (conflicting token)
+        _mintSpecificToken(bob, yes, 10_000_000);
+        
+        // Should revert because bob holds YES tokens while trying to LONG SELL NO tokens
+        vm.expectRevert(UserHoldsConflictingToken.selector);
+        vm.prank(carla);
+        exchange.fillOrder(longSellNoOrder, 50_000_000);
+
+        // Remove bob's YES tokens
+        vm.prank(bob);
+        IERC1155(address(ctf)).safeTransferFrom(bob, address(0), yes, 10_000_000, "");
+
+        // Now should succeed
+        vm.prank(carla);
+        exchange.fillOrder(longSellNoOrder, 50_000_000);
+    }
+
+    function testIntentValidationNoConflicts() public {
+        // Test that orders without conflicting tokens succeed
+        Order memory shortBuyNoOrder = _createOrder(bob, no, 50_000_000, 100_000_000, Side.BUY);
+        shortBuyNoOrder.intent = Intent.SHORT;
+        shortBuyNoOrder.signature = _signMessage(bobPK, exchange.hashOrder(shortBuyNoOrder));
+
+        // Bob has no conflicting tokens, so this should succeed
+        vm.prank(carla);
+        exchange.fillOrder(shortBuyNoOrder, 50_000_000);
+
+        // Verify the order was filled
+        OrderStatus memory status = exchange.getOrderStatus(exchange.hashOrder(shortBuyNoOrder));
+        assertTrue(status.isFilledOrCancelled);
     }
 }

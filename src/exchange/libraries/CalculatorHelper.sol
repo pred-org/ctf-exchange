@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity <0.9.0;
 
-import { Order, Side } from "../libraries/OrderStructs.sol";
+import { Order, Side, OrderIntent } from "../libraries/OrderStructs.sol";
 
 library CalculatorHelper {
     uint256 internal constant ONE = 10 ** 18;
@@ -51,8 +51,8 @@ library CalculatorHelper {
         return a < b ? a : b;
     }
 
-    function calculatePrice(Order memory order) internal pure returns (uint256) {
-        return _calculatePrice(order.makerAmount, order.takerAmount, order.side);
+    function calculatePrice(OrderIntent memory orderIntent) internal pure returns (uint256) {
+        return _calculatePrice(orderIntent.order.makerAmount, orderIntent.order.takerAmount, orderIntent.side);
     }
 
     function _calculatePrice(uint256 makerAmount, uint256 takerAmount, Side side) internal pure returns (uint256) {
@@ -60,8 +60,8 @@ library CalculatorHelper {
         return makerAmount != 0 ? takerAmount * ONE / makerAmount : 0;
     }
 
-    function isCrossing(Order memory a, Order memory b) internal pure returns (bool) {
-        if (a.takerAmount == 0 || b.takerAmount == 0) return true;
+    function isCrossing(OrderIntent memory a, OrderIntent memory b) internal pure returns (bool) {
+        if (a.order.takerAmount == 0 || b.order.takerAmount == 0) return true;
 
         return _isCrossing(calculatePrice(a), calculatePrice(b), a.side, b.side);
     }
