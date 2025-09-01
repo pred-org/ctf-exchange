@@ -19,7 +19,7 @@ import { ISignaturesEE } from "exchange/interfaces/ISignatures.sol";
 import { IConditionalTokens } from "exchange/interfaces/IConditionalTokens.sol";
 
 import { CalculatorHelper } from "exchange/libraries/CalculatorHelper.sol";
-import { Order, Side, MatchType, OrderStatus, SignatureType, Intent } from "exchange/libraries/OrderStructs.sol";
+import { Order, OrderIntent, Side, MatchType, OrderStatus, SignatureType, Intent } from "exchange/libraries/OrderStructs.sol";
 
 contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausableEE, ITradingEE, ISignaturesEE {
     mapping(address => mapping(address => mapping(uint256 => uint256))) private _checkpoints1155;
@@ -86,46 +86,57 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
         uint256 takerAmount,
         uint256 feeRateBps,
         Side side
-    ) internal returns (Order memory) {
+    ) internal returns (OrderIntent memory) {
         address maker = vm.addr(pk);
-        Order memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side);
-        order.feeRateBps = feeRateBps;
-        order.signature = _signMessage(pk, exchange.hashOrder(order));
+        OrderIntent memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side);
+        order.order.feeRateBps = feeRateBps;
+        order.order.signature = _signMessage(pk, exchange.hashOrder(order.order));
         return order;
     }
 
     function _createAndSignOrder(uint256 pk, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side)
         internal
-        returns (Order memory)
+        returns (OrderIntent memory)
     {
         address maker = vm.addr(pk);
-        Order memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side);
-        order.signature = _signMessage(pk, exchange.hashOrder(order));
-        return order;
+        OrderIntent memory orderIntent = _createOrder(maker, tokenId, makerAmount, takerAmount, side);
+        orderIntent.order.signature = _signMessage(pk, exchange.hashOrder(orderIntent.order));
+        return orderIntent;
     }
 
     function _createOrder(address maker, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side)
         internal
         pure
-        returns (Order memory)
+        returns (OrderIntent memory)
     {
+        Intent intent;
+        if (side == Side.BUY) {
+            intent = Intent.LONG;
+        } else {
+            intent = Intent.SHORT;
+        }
         Order memory order = Order({
             salt: 1,
             signer: maker,
             maker: maker,
             taker: address(0),
+            price: makerAmount,
+            quantity: takerAmount,
+            expiration: 0,
+            nonce: 0,
+            intent: intent,
+            feeRateBps: 0,
+            signatureType: SignatureType.EOA,
+            signature: new bytes(0)
+        });
+        OrderIntent memory orderIntent = OrderIntent({
+            order: order,
             tokenId: tokenId,
             makerAmount: makerAmount,
             takerAmount: takerAmount,
-            expiration: 0,
-            nonce: 0,
-            intent: Intent.LONG, // Default to LONG intent
-            feeRateBps: 0,
-            signatureType: SignatureType.EOA,
-            side: side,
-            signature: new bytes(0)
+            side: side
         });
-        return order;
+        return orderIntent;
     }
 
     function _signMessage(uint256 pk, bytes32 message) internal returns (bytes memory sig) {

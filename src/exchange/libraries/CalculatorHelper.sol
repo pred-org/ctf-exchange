@@ -52,7 +52,7 @@ library CalculatorHelper {
     }
 
     function calculatePrice(OrderIntent memory orderIntent) internal pure returns (uint256) {
-        return _calculatePrice(orderIntent.order.makerAmount, orderIntent.order.takerAmount, orderIntent.side);
+        return _calculatePrice(orderIntent.makerAmount, orderIntent.takerAmount, orderIntent.side);
     }
 
     function _calculatePrice(uint256 makerAmount, uint256 takerAmount, Side side) internal pure returns (uint256) {
@@ -61,7 +61,7 @@ library CalculatorHelper {
     }
 
     function isCrossing(OrderIntent memory a, OrderIntent memory b) internal pure returns (bool) {
-        if (a.order.takerAmount == 0 || b.order.takerAmount == 0) return true;
+        if (a.takerAmount == 0 || b.takerAmount == 0) return true;
 
         return _isCrossing(calculatePrice(a), calculatePrice(b), a.side, b.side);
     }

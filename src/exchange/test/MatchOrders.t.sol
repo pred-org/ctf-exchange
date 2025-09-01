@@ -3,7 +3,7 @@ pragma solidity <0.9.0;
 
 import { BaseExchangeTest } from "exchange/test/BaseExchangeTest.sol";
 
-import { Order, Side, MatchType, OrderStatus } from "exchange/libraries/OrderStructs.sol";
+import { Order, OrderIntent, Side, MatchType, OrderStatus } from "exchange/libraries/OrderStructs.sol";
 
 contract MatchOrdersTest is BaseExchangeTest {
     function setUp() public override {
@@ -14,10 +14,10 @@ contract MatchOrdersTest is BaseExchangeTest {
 
     function testMatchTypeComplementary() public {
         // Init a match with a yes buy against a list of yes sells
-        Order memory buy = _createAndSignOrder(bobPK, yes, 60_000_000, 100_000_000, Side.BUY);
-        Order memory sellA = _createAndSignOrder(carlaPK, yes, 50_000_000, 25_000_000, Side.SELL);
-        Order memory sellB = _createAndSignOrder(carlaPK, yes, 100_000_000, 50_000_000, Side.SELL);
-        Order[] memory makerOrders = new Order[](2);
+        OrderIntent memory buy = _createAndSignOrder(bobPK, yes, 60_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory sellA = _createAndSignOrder(carlaPK, yes, 50_000_000, 25_000_000, Side.SELL);
+        OrderIntent memory sellB = _createAndSignOrder(carlaPK, yes, 100_000_000, 50_000_000, Side.SELL);
+        OrderIntent[] memory makerOrders = new OrderIntent[](2);
         makerOrders[ 0] = sellA;
         makerOrders[ 1] = sellB;
 
@@ -31,18 +31,18 @@ contract MatchOrdersTest is BaseExchangeTest {
         // Check fill events
         // First maker order is filled completely
         vm.expectEmit(true, true, true, false);
-        emit OrderFilled(exchange.hashOrder(sellA), carla, bob, yes, 0, 50_000_000, 25_000_000, 0);
+        emit OrderFilled(exchange.hashOrder(sellA.order), carla, bob, yes, 0, 50_000_000, 25_000_000, 0);
 
         // Second maker order is partially filled
         vm.expectEmit(true, true, true, false);
-        emit OrderFilled(exchange.hashOrder(sellB), carla, bob, yes, 0, 70_000_000, 35_000_000, 0);
+        emit OrderFilled(exchange.hashOrder(sellB.order), carla, bob, yes, 0, 70_000_000, 35_000_000, 0);
 
         // The taker order is filled completely
         vm.expectEmit(true, true, true, false);
-        emit OrderFilled(exchange.hashOrder(buy), bob, address(exchange), 0, yes, 60_000_000, 120_000_000, 0);
+        emit OrderFilled(exchange.hashOrder(buy.order), bob, address(exchange), 0, yes, 60_000_000, 120_000_000, 0);
 
         vm.expectEmit(true, true, true, false);
-        emit OrdersMatched(exchange.hashOrder(buy), bob, 0, yes, 60_000_000, 120_000_000);
+        emit OrdersMatched(exchange.hashOrder(buy.order), bob, 0, yes, 60_000_000, 120_000_000);
 
         vm.prank(admin);
         exchange.matchOrders(buy, makerOrders, 60_000_000, fillAmounts);
@@ -52,7 +52,7 @@ contract MatchOrdersTest is BaseExchangeTest {
         assertCTFBalance(bob, yes, 120_000_000);
 
         // Ensure onchain state for orders is as expected
-        bytes32 buyHash = exchange.hashOrder(buy);
+        bytes32 buyHash = exchange.hashOrder(buy.order);
         assertEq(exchange.getOrderStatus(buyHash).remaining, 0);
         assertTrue(exchange.getOrderStatus(buyHash).isFilledOrCancelled);
     }
@@ -61,10 +61,10 @@ contract MatchOrdersTest is BaseExchangeTest {
         // Init Match with YES buy against a YES sell and a NO buy
         // To match the YES buy with the NO buy, CTF Exchange will MINT new Outcome tokens using it's collateral
         // balance. Then will fill the YES buy and NO buy with the resulting Outcome tokens
-        Order memory buy = _createAndSignOrder(bobPK, yes, 60_000_000, 100_000_000, Side.BUY);
-        Order memory yesSell = _createAndSignOrder(carlaPK, yes, 50_000_000, 25_000_000, Side.SELL);
-        Order memory noBuy = _createAndSignOrder(carlaPK, no, 16_000_000, 40_000_000, Side.BUY);
-        Order[] memory makerOrders = new Order[](2);
+        OrderIntent memory buy = _createAndSignOrder(bobPK, yes, 60_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory yesSell = _createAndSignOrder(carlaPK, yes, 50_000_000, 25_000_000, Side.SELL);
+        OrderIntent memory noBuy = _createAndSignOrder(carlaPK, no, 16_000_000, 40_000_000, Side.BUY);
+        OrderIntent[] memory makerOrders = new OrderIntent[](2);
         makerOrders[0] = yesSell;
         makerOrders[1] = noBuy;
 
@@ -89,27 +89,27 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Ensure onchain state for orders is as expected
         // The taker order is partially filled
-        assertEq(exchange.getOrderStatus(exchange.hashOrder(buy)).remaining, 11_000_000);
-        assertFalse(exchange.getOrderStatus(exchange.hashOrder(buy)).isFilledOrCancelled);
+        assertEq(exchange.getOrderStatus(exchange.hashOrder(buy.order)).remaining, 11_000_000);
+        assertFalse(exchange.getOrderStatus(exchange.hashOrder(buy.order)).isFilledOrCancelled);
 
         // The maker orders get completely filled
-        assertEq(exchange.getOrderStatus(exchange.hashOrder(yesSell)).remaining, 0);
-        assertTrue(exchange.getOrderStatus(exchange.hashOrder(yesSell)).isFilledOrCancelled);
+        assertEq(exchange.getOrderStatus(exchange.hashOrder(yesSell.order)).remaining, 0);
+        assertTrue(exchange.getOrderStatus(exchange.hashOrder(yesSell.order)).isFilledOrCancelled);
 
-        assertEq(exchange.getOrderStatus(exchange.hashOrder(noBuy)).remaining, 0);
-        assertTrue(exchange.getOrderStatus(exchange.hashOrder(noBuy)).isFilledOrCancelled);
+        assertEq(exchange.getOrderStatus(exchange.hashOrder(noBuy.order)).remaining, 0);
+        assertTrue(exchange.getOrderStatus(exchange.hashOrder(noBuy.order)).isFilledOrCancelled);
     }
 
     function testMatchTypeMerge() public {
         // Init Match with YES sell against a NO sell and a Yes buy
         // To match the YES sell with the NO sell, CTF Exchange will MERGE Outcome tokens into collateral
         // Then will fill the YES sell and the NO sell with the resulting collateral
-        Order memory yesSell = _createAndSignOrder(bobPK, yes, 100_000_000, 60_000_000, Side.SELL);
+        OrderIntent memory yesSell = _createAndSignOrder(bobPK, yes, 100_000_000, 60_000_000, Side.SELL);
 
-        Order memory noSell = _createAndSignOrder(carlaPK, no, 75_000_000, 30_000_000, Side.SELL);
+        OrderIntent memory noSell = _createAndSignOrder(carlaPK, no, 75_000_000, 30_000_000, Side.SELL);
 
-        Order memory yesBuy = _createAndSignOrder(carlaPK, yes, 24_000_000, 40_000_000, Side.BUY);
-        Order[] memory makerOrders = new Order[](2);
+        OrderIntent memory yesBuy = _createAndSignOrder(carlaPK, yes, 24_000_000, 40_000_000, Side.BUY);
+        OrderIntent[] memory makerOrders = new OrderIntent[](2);
         makerOrders[0] = noSell;
         makerOrders[1] = yesBuy;
 
@@ -135,16 +135,16 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Ensure onchain state for orders is as expected
         // The taker order is fully filled
-        assertEq(exchange.getOrderStatus(exchange.hashOrder(yesSell)).remaining, 0);
-        assertTrue(exchange.getOrderStatus(exchange.hashOrder(yesSell)).isFilledOrCancelled);
+        assertEq(exchange.getOrderStatus(exchange.hashOrder(yesSell.order)).remaining, 0);
+        assertTrue(exchange.getOrderStatus(exchange.hashOrder(yesSell.order)).isFilledOrCancelled);
 
         // The first maker order gets completely filled
-        assertEq(exchange.getOrderStatus(exchange.hashOrder(noSell)).remaining, 0);
-        assertTrue(exchange.getOrderStatus(exchange.hashOrder(noSell)).isFilledOrCancelled);
+        assertEq(exchange.getOrderStatus(exchange.hashOrder(noSell.order)).remaining, 0);
+        assertTrue(exchange.getOrderStatus(exchange.hashOrder(noSell.order)).isFilledOrCancelled);
 
         // The second maker order is partially filled
-        assertEq(exchange.getOrderStatus(exchange.hashOrder(yesBuy)).remaining, 9_000_000);
-        assertFalse(exchange.getOrderStatus(exchange.hashOrder(yesBuy)).isFilledOrCancelled);
+        assertEq(exchange.getOrderStatus(exchange.hashOrder(yesBuy.order)).remaining, 9_000_000);
+        assertFalse(exchange.getOrderStatus(exchange.hashOrder(yesBuy.order)).isFilledOrCancelled);
     }
 
     function testMatchTypeComplementaryFuzz(uint128 fillAmount, uint16 takerFeeRateBps, uint16 makerFeeRateBps)
@@ -159,11 +159,11 @@ contract MatchOrdersTest is BaseExchangeTest {
         );
 
         // Init a match with a yes buy against a yes sell
-        Order memory buy = _createAndSignOrderWithFee(bobPK, yes, makerAmount, takerAmount, takerFeeRateBps, Side.BUY);
-        Order memory sell =
+        OrderIntent memory buy = _createAndSignOrderWithFee(bobPK, yes, makerAmount, takerAmount, takerFeeRateBps, Side.BUY);
+        OrderIntent memory sell =
             _createAndSignOrderWithFee(carlaPK, yes, takerAmount, makerAmount, makerFeeRateBps, Side.SELL);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = sell;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -204,13 +204,13 @@ contract MatchOrdersTest is BaseExchangeTest {
         );
 
         // Init a match with a YES buy against a NO buy
-        Order memory yesBuy =
+        OrderIntent memory yesBuy =
             _createAndSignOrderWithFee(bobPK, yes, makerAmount, takerAmount, takerFeeRateBps, Side.BUY);
 
-        Order memory noBuy =
+        OrderIntent memory noBuy =
             _createAndSignOrderWithFee(carlaPK, no, makerAmount, takerAmount, makerFeeRateBps, Side.BUY);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = noBuy;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -251,13 +251,13 @@ contract MatchOrdersTest is BaseExchangeTest {
         );
 
         // Init a match with a YES sell against a NO sell
-        Order memory yesSell =
+        OrderIntent memory yesSell =
             _createAndSignOrderWithFee(bobPK, yes, makerAmount, takerAmount, takerFeeRateBps, Side.SELL);
 
-        Order memory noSell =
+        OrderIntent memory noSell =
             _createAndSignOrderWithFee(carlaPK, no, makerAmount, takerAmount, makerFeeRateBps, Side.SELL);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = noSell;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -292,10 +292,10 @@ contract MatchOrdersTest is BaseExchangeTest {
     function testTakerRefund() public {
         // Init match with takerFillAmount >> amount needed to fill the maker orders
         // The excess tokens should be refunded to the taker
-        Order memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
 
-        Order memory sell = _createAndSignOrder(carlaPK, yes, 100_000_000, 40_000_000, Side.SELL);
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent memory sell = _createAndSignOrder(carlaPK, yes, 100_000_000, 40_000_000, Side.SELL);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = sell;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -320,7 +320,7 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Init a yes BUY taker order at 50c with a 10% taker fee
         uint256 takerFeeRate = 1000;
-        Order memory buy = _createAndSignOrderWithFee(
+        OrderIntent memory buy = _createAndSignOrderWithFee(
             bobPK,
             yes,
             50_000_000,
@@ -331,7 +331,7 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Init a yes SELL order at 50c with a 1% maker fee
         uint256 makerFeeRate = 100;
-        Order memory sell = _createAndSignOrderWithFee(
+        OrderIntent memory sell = _createAndSignOrderWithFee(
             carlaPK,
             yes,
             100_000_000,
@@ -340,7 +340,7 @@ contract MatchOrdersTest is BaseExchangeTest {
             Side.SELL
         );
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = sell;
         uint256[] memory fillAmounts = new uint256[](1);
         fillAmounts[0] = 50_000_000;
@@ -355,7 +355,7 @@ contract MatchOrdersTest is BaseExchangeTest {
         }
 
         vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(sell), carla, bob, yes, 0, 50_000_000, 25_000_000, expectedMakerFee);
+        emit OrderFilled(exchange.hashOrder(sell.order), carla, bob, yes, 0, 50_000_000, 25_000_000, expectedMakerFee);
 
         if (expectedMakerFee > 0) {
             vm.expectEmit(true, true, true, false);
@@ -364,7 +364,7 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         vm.expectEmit(true, true, true, true);
         emit OrderFilled(
-            exchange.hashOrder(buy), bob, address(exchange), 0, yes, 25_000_000, 50_000_000, expectedTakerFee
+            exchange.hashOrder(buy.order), bob, address(exchange), 0, yes, 25_000_000, 50_000_000, expectedTakerFee
         );
 
         // Match the orders
@@ -376,7 +376,7 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Init a yes SELL taker order at 50c with a 1% taker fee
         uint256 takerFeeRate = 100;
-        Order memory sell = _createAndSignOrderWithFee(
+        OrderIntent memory sell = _createAndSignOrderWithFee(
             bobPK,
             yes,
             100_000_000,
@@ -387,9 +387,9 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Init a yes BUY order at 60c with a 0% maker fee
         uint256 makerFeeRate = 0;
-        Order memory buy = _createAndSignOrderWithFee(carlaPK, yes, 60_000_000, 100_000_000, makerFeeRate, Side.BUY);
+        OrderIntent memory buy = _createAndSignOrderWithFee(carlaPK, yes, 60_000_000, 100_000_000, makerFeeRate, Side.BUY);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = buy;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -404,7 +404,7 @@ contract MatchOrdersTest is BaseExchangeTest {
             calculateFee(makerFeeRate, takerFillAmount, buy.makerAmount, buy.takerAmount, buy.side);
 
         vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(buy), carla, bob, 0, yes, 60_000_000, 100_000_000, expectedMakerFee);
+        emit OrderFilled(exchange.hashOrder(buy.order), carla, bob, 0, yes, 60_000_000, 100_000_000, expectedMakerFee);
 
         if (expectedTakerFee > 0) {
             vm.expectEmit(true, true, true, true);
@@ -412,10 +412,10 @@ contract MatchOrdersTest is BaseExchangeTest {
         }
 
         vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(sell), bob, address(exchange), yes, 0, 100_000_000, 60_000_000, expectedTakerFee);
+        emit OrderFilled(exchange.hashOrder(sell.order), bob, address(exchange), yes, 0, 100_000_000, 60_000_000, expectedTakerFee);
 
         vm.expectEmit(true, true, true, true);
-        emit OrdersMatched(exchange.hashOrder(sell), bob, yes, 0, 100_000_000, 60_000_000);
+        emit OrdersMatched(exchange.hashOrder(sell.order), bob, yes, 0, 100_000_000, 60_000_000);
 
         // Match the orders
         exchange.matchOrders(sell, makerOrders, takerFillAmount, fillAmounts);
@@ -426,7 +426,7 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Init a YES BUY taker order at 50c with a 1% taker fee
         uint256 takerFeeRate = 100;
-        Order memory buy = _createAndSignOrderWithFee(
+        OrderIntent memory buy = _createAndSignOrderWithFee(
             bobPK,
             yes,
             50_000_000,
@@ -437,7 +437,7 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Init a NO BUY order at 50c with a 0.3% maker fee
         uint256 makerFeeRate = 30;
-        Order memory noBuy = _createAndSignOrderWithFee(
+        OrderIntent memory noBuy = _createAndSignOrderWithFee(
             carlaPK,
             no,
             50_000_000,
@@ -446,7 +446,7 @@ contract MatchOrdersTest is BaseExchangeTest {
             Side.BUY
         );
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = noBuy;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -462,13 +462,13 @@ contract MatchOrdersTest is BaseExchangeTest {
         emit FeeCharged(admin, no, expectedMakerFee);
 
         vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(noBuy), carla, bob, 0, no, 50_000_000, 100_000_000, expectedMakerFee);
+        emit OrderFilled(exchange.hashOrder(noBuy.order), carla, bob, 0, no, 50_000_000, 100_000_000, expectedMakerFee);
 
         vm.expectEmit(true, true, true, true);
         emit FeeCharged(admin, yes, expectedTakerFee);
 
         vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(buy), bob, address(exchange), 0, yes, 50_000_000, 100_000_000, expectedTakerFee);
+        emit OrderFilled(exchange.hashOrder(buy.order), bob, address(exchange), 0, yes, 50_000_000, 100_000_000, expectedTakerFee);
 
         // Match the orders
         exchange.matchOrders(buy, makerOrders, takerFillAmount, fillAmounts);
@@ -482,7 +482,7 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Init a YES SELL taker order at 50c with a 1% taker fee
         uint256 takerFeeRate = 100;
-        Order memory yesSell = _createAndSignOrderWithFee(
+        OrderIntent memory yesSell = _createAndSignOrderWithFee(
             bobPK,
             yes,
             100_000_000,
@@ -493,7 +493,7 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Init a NO SELL order at 50c with a 0.3% maker fee
         uint256 makerFeeRate = 30;
-        Order memory noSell = _createAndSignOrderWithFee(
+        OrderIntent memory noSell = _createAndSignOrderWithFee(
             carlaPK,
             no,
             100_000_000,
@@ -502,7 +502,7 @@ contract MatchOrdersTest is BaseExchangeTest {
             Side.SELL
         );
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = noSell;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -519,13 +519,13 @@ contract MatchOrdersTest is BaseExchangeTest {
         emit FeeCharged(admin, 0, expectedMakerFee);
 
         vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(noSell), carla, bob, no, 0, 100_000_000, 50_000_000, expectedMakerFee);
+        emit OrderFilled(exchange.hashOrder(noSell.order), carla, bob, no, 0, 100_000_000, 50_000_000, expectedMakerFee);
 
         vm.expectEmit(true, true, true, true);
         emit FeeCharged(admin, 0, expectedTakerFee);
 
         vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(yesSell), bob, address(exchange), yes, 0, 100_000_000, 50_000_000, expectedTakerFee);
+        emit OrderFilled(exchange.hashOrder(yesSell.order), bob, address(exchange), yes, 0, 100_000_000, 50_000_000, expectedTakerFee);
 
         // Match the orders
         exchange.matchOrders(yesSell, makerOrders, takerFillAmount, fillAmounts);
@@ -537,12 +537,12 @@ contract MatchOrdersTest is BaseExchangeTest {
 
     function testNotCrossingSells() public {
         // 60c YES sell
-        Order memory yesSell = _createAndSignOrder(bobPK, yes, 100_000_000, 60_000_000, Side.SELL);
+        OrderIntent memory yesSell = _createAndSignOrder(bobPK, yes, 100_000_000, 60_000_000, Side.SELL);
 
         // 60c NO sell
-        Order memory noSell = _createAndSignOrder(carlaPK, no, 100_000_000, 60_000_000, Side.SELL);
+        OrderIntent memory noSell = _createAndSignOrder(carlaPK, no, 100_000_000, 60_000_000, Side.SELL);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = noSell;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -558,12 +558,12 @@ contract MatchOrdersTest is BaseExchangeTest {
 
     function testNotCrossingBuys() public {
         // 50c YES buy
-        Order memory yesBuy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory yesBuy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
 
         // 40c NO buy
-        Order memory noBuy = _createAndSignOrder(carlaPK, no, 40_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory noBuy = _createAndSignOrder(carlaPK, no, 40_000_000, 100_000_000, Side.BUY);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = noBuy;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -579,12 +579,12 @@ contract MatchOrdersTest is BaseExchangeTest {
 
     function testNotCrossingBuyVsSell() public {
         // 50c YES buy
-        Order memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
 
         // 60c YES sell
-        Order memory sell = _createAndSignOrder(carlaPK, no, 100_000_000, 60_000_000, Side.SELL);
+        OrderIntent memory sell = _createAndSignOrder(carlaPK, no, 100_000_000, 60_000_000, Side.SELL);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = sell;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -598,10 +598,10 @@ contract MatchOrdersTest is BaseExchangeTest {
     }
 
     function testInvalidTrade() public {
-        Order memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
-        Order memory sell = _createAndSignOrder(carlaPK, no, 100_000_000, 50_000_000, Side.SELL);
+        OrderIntent memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory sell = _createAndSignOrder(carlaPK, no, 100_000_000, 50_000_000, Side.SELL);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = sell;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -616,14 +616,14 @@ contract MatchOrdersTest is BaseExchangeTest {
     }
 
     function testMatchNonTaker() public {
-        Order memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
-        buy.taker = carla;
-        buy.signature = _signMessage(bobPK, exchange.hashOrder(buy));
+        OrderIntent memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        buy.order.taker = carla;
+        buy.order.signature = _signMessage(bobPK, exchange.hashOrder(buy.order));
 
         // Sell with taker zero
-        Order memory sell = _createAndSignOrder(carlaPK, yes, 100_000_000, 50_000_000, Side.SELL);
+        OrderIntent memory sell = _createAndSignOrder(carlaPK, yes, 100_000_000, 50_000_000, Side.SELL);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = sell;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -639,20 +639,20 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Matching with carla suceeds as expected
         vm.expectEmit(true, true, true, true);
-        emit OrdersMatched(exchange.hashOrder(buy), bob, 0, yes, 50_000_000, 100_000_000);
+        emit OrdersMatched(exchange.hashOrder(buy.order), bob, 0, yes, 50_000_000, 100_000_000);
         vm.prank(carla);
         exchange.matchOrders(buy, makerOrders, takerOrderFillAmount, fillAmounts);
     }
 
     function testMatchZeroTakerAmount() public {
         // Create a non-standard buy order with zero taker amount
-        Order memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 0, Side.BUY);
+        OrderIntent memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 0, Side.BUY);
 
         // Any valid sell order will be able to drain the buy order
         // Init a sell order priced absurdly high
-        Order memory sell = _createAndSignOrder(carlaPK, yes, 1, 50_000_000, Side.SELL);
+        OrderIntent memory sell = _createAndSignOrder(carlaPK, yes, 1, 50_000_000, Side.SELL);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = sell;
 
         uint256[] memory fillAmounts = new uint256[](1);
@@ -661,7 +661,7 @@ contract MatchOrdersTest is BaseExchangeTest {
         uint256 takerOrderFillAmount = 50_000_000;
 
         vm.expectEmit(true, true, true, true);
-        emit OrdersMatched(exchange.hashOrder(buy), bob, 0, yes, 50_000_000, 1);
+        emit OrdersMatched(exchange.hashOrder(buy.order), bob, 0, yes, 50_000_000, 1);
 
         // The orders are successfully matched
         vm.prank(admin);
@@ -669,11 +669,11 @@ contract MatchOrdersTest is BaseExchangeTest {
     }
 
     function testMatchInvalidFillAmount() public {
-        Order memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory buy = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
 
-        Order memory sell = _createAndSignOrder(carlaPK, yes, 1_000_000_000, 500_000_000, Side.SELL);
+        OrderIntent memory sell = _createAndSignOrder(carlaPK, yes, 1_000_000_000, 500_000_000, Side.SELL);
 
-        Order[] memory makerOrders = new Order[](1);
+        OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = sell;
 
         uint256[] memory fillAmounts = new uint256[](1);

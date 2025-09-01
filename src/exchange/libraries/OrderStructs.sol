@@ -13,6 +13,8 @@ struct OrderIntent {
     /// @notice The side of the order: BUY or SELL
     Side side;
     Order order;
+    uint256 makerAmount;
+    uint256 takerAmount;
 }
 
 struct Order {
@@ -24,10 +26,10 @@ struct Order {
     address signer;
     /// @notice Address of the order taker. The zero address is used to indicate a public order
     address taker;
-    /// @notice Maker amount, i.e the maximum amount of tokens to be sold
-    uint256 makerAmount;
-    /// @notice Taker amount, i.e the minimum amount of tokens to be received
-    uint256 takerAmount;
+    /// @notice Price at which the order is executed
+    uint256 price;
+    /// @notice Quantity of the order to be executed
+    uint256 quantity;
     /// @notice Timestamp after which the order is expired
     uint256 expiration;
     /// @notice Nonce used for onchain cancellations
