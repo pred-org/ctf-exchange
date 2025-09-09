@@ -250,37 +250,15 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         // For SHORT intent with BUY side and NO token, ensure user doesn't hold YES token
         if (orderIntent.order.intent == Intent.SHORT && orderIntent.side == Side.BUY) {
             uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
-            if (oppositeTokenId != 0) {
-                uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
-                if (userBalance > 0) revert UserHoldsConflictingToken();
-            }
-        }
-        
-        // For SHORT intent with SELL side and YES token, ensure user doesn't hold NO token
-        if (orderIntent.order.intent == Intent.SHORT && orderIntent.side == Side.SELL) {
-            uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
-            if (oppositeTokenId != 0) {
-                uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
-                if (userBalance > 0) revert UserHoldsConflictingToken();
-            }
+            uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
+            if (userBalance > 0) revert UserHoldsConflictingToken();
         }
         
         // For LONG intent with BUY side and YES token, ensure user doesn't hold NO token
         if (orderIntent.order.intent == Intent.LONG && orderIntent.side == Side.BUY) {
             uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
-            if (oppositeTokenId != 0) {
-                uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
-                if (userBalance > 0) revert UserHoldsConflictingToken();
-            }
-        }
-        
-        // For LONG intent with SELL side and NO token, ensure user doesn't hold YES token
-        if (orderIntent.order.intent == Intent.LONG && orderIntent.side == Side.SELL) {
-            uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
-            if (oppositeTokenId != 0) {
-                uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
-                if (userBalance > 0) revert UserHoldsConflictingToken();
-            }
+            uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
+            if (userBalance > 0) revert UserHoldsConflictingToken();
         }
     }
 
