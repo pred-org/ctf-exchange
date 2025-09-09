@@ -234,11 +234,12 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         _validateOrder(orderHash, orderIntent);
 
         // Validate intent constraints
-        // TODO: Uncomment this when we update the tests
-        // _validateIntentConstraints(orderIntent);
+        // TODO: Need to update the tests
+        _validateIntentConstraints(orderIntent);
 
         // Calculate taking amount
         takingAmount = CalculatorHelper.calculateTakingAmount(making, orderIntent.makerAmount, orderIntent.takerAmount);
+        require(takingAmount == orderIntent.order.price, "Taking amount does not match the price");
 
         // Update the order status in storage
         _updateOrderStatus(orderHash, orderIntent, making);
