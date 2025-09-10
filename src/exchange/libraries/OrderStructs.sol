@@ -34,6 +34,8 @@ struct Order {
     uint256 expiration;
     /// @notice Nonce used for onchain cancellations
     uint256 nonce;
+    /// @notice Question Id of the order
+    bytes32 questionId;
     /// @notice The intent of the order: LONG or SHORT
     Intent intent;
     /// @notice Fee rate, in basis points, charged to the order maker, charged on proceeds

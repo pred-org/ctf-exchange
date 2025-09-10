@@ -29,6 +29,7 @@ abstract contract Hashing is EIP712, IHashing {
                     order.quantity,
                     order.expiration,
                     order.nonce,
+                    order.questionId,
                     order.feeRateBps,
                     order.intent,
                     order.signatureType
