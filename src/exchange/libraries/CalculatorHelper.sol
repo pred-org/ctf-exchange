@@ -5,6 +5,7 @@ import { Order, Side, OrderIntent } from "../libraries/OrderStructs.sol";
 
 library CalculatorHelper {
     uint256 internal constant ONE = 10 ** 18;
+    uint256 internal constant ONE_SIX = 10 ** 6;
 
     uint256 internal constant BPS_DIVISOR = 10_000;
 

@@ -85,26 +85,27 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
         uint256 makerAmount,
         uint256 takerAmount,
         uint256 feeRateBps,
-        Side side
+        Side side,
+        bytes32 questionId
     ) internal returns (OrderIntent memory) {
         address maker = vm.addr(pk);
-        OrderIntent memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side);
+        OrderIntent memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId);
         order.order.feeRateBps = feeRateBps;
         order.order.signature = _signMessage(pk, exchange.hashOrder(order.order));
         return order;
     }
 
-    function _createAndSignOrder(uint256 pk, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side)
+    function _createAndSignOrder(uint256 pk, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId)
         internal
         returns (OrderIntent memory)
     {
         address maker = vm.addr(pk);
-        OrderIntent memory orderIntent = _createOrder(maker, tokenId, makerAmount, takerAmount, side);
+        OrderIntent memory orderIntent = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId);
         orderIntent.order.signature = _signMessage(pk, exchange.hashOrder(orderIntent.order));
         return orderIntent;
     }
 
-    function _createOrder(address maker, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side)
+    function _createOrder(address maker, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId)
         internal
         pure
         returns (OrderIntent memory)
@@ -125,6 +126,7 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
             expiration: 0,
             nonce: 0,
             intent: intent,
+            questionId: questionId,
             feeRateBps: 0,
             signatureType: SignatureType.EOA,
             signature: new bytes(0)
