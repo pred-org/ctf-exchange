@@ -245,11 +245,13 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     }
 
     function _validatePrice(OrderIntent memory orderIntent, uint256 fillAmount) internal pure {
-        uint256 amount = orderIntent.order.price * fillAmount / 100 * CalculatorHelper.ONE_SIX;
+        uint256 amount = orderIntent.order.price * fillAmount / CalculatorHelper.ONE_SIX;
         if (orderIntent.side == Side.BUY) {
             require(orderIntent.makerAmount == amount, "Invalid maker amount in buy order");
+            require(orderIntent.takerAmount == fillAmount, "Invalid taker amount in buy order");
         } else {
             require(orderIntent.takerAmount == amount, "Invalid taker amount in sell order");
+            require(orderIntent.makerAmount == fillAmount, "Invalid maker amount in sell order");
         }
     }
 
