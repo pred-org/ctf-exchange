@@ -32,6 +32,11 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         _validateOrder(orderHash, orderIntent);
     }
 
+    function updateOrderStatus(OrderIntent memory orderIntent, uint256 makingAmount) external {
+        bytes32 orderHash = hashOrder(orderIntent.order);
+        _updateOrderStatus(orderHash, orderIntent, makingAmount);
+    }
+
     /// @notice Cancels an order
     /// An order can only be cancelled by its maker, the address which holds funds for the order
     /// @notice order - The order to be cancelled
