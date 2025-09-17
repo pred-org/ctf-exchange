@@ -14,7 +14,7 @@ import { AssetOperations } from "./mixins/AssetOperations.sol";
 
 import { BaseExchange } from "./BaseExchange.sol";
 
-import { Order } from "./libraries/OrderStructs.sol";
+import { Order, OrderIntent } from "./libraries/OrderStructs.sol";
 
 /// @title CTF Exchange
 /// @notice Implements logic for trading CTF assets
@@ -58,14 +58,14 @@ contract CTFExchange is
     /// @notice Fills an order
     /// @param order        - The order to be filled
     /// @param fillAmount   - The amount to be filled, always in terms of the maker amount
-    function fillOrder(Order memory order, uint256 fillAmount) external nonReentrant onlyOperator notPaused {
+    function fillOrder(OrderIntent memory order, uint256 fillAmount) external nonReentrant onlyOperator notPaused {
         _fillOrder(order, fillAmount, msg.sender);
     }
 
     /// @notice Fills a set of orders
     /// @param orders       - The order to be filled
     /// @param fillAmounts  - The amounts to be filled, always in terms of the maker amount
-    function fillOrders(Order[] memory orders, uint256[] memory fillAmounts)
+    function fillOrders(OrderIntent[] memory orders, uint256[] memory fillAmounts)
         external
         nonReentrant
         onlyOperator
@@ -80,8 +80,8 @@ contract CTFExchange is
     /// @param takerFillAmount  - The amount to fill on the taker order, always in terms of the maker amount
     /// @param makerFillAmounts - The array of amounts to fill on the maker orders, always in terms of the maker amount
     function matchOrders(
-        Order memory takerOrder,
-        Order[] memory makerOrders,
+        OrderIntent memory takerOrder,
+        OrderIntent[] memory makerOrders,
         uint256 takerFillAmount,
         uint256[] memory makerFillAmounts
     ) external nonReentrant onlyOperator notPaused {
@@ -110,5 +110,10 @@ contract CTFExchange is
     /// @param conditionId  - The CTF conditionId
     function registerToken(uint256 token, uint256 complement, bytes32 conditionId) external onlyAdmin {
         _registerToken(token, complement, conditionId);
+    }
+
+    /// @notice Gets the CTF contract address - overrides the virtual function from Trading mixin
+    function getCtfAddress() internal view override(Trading) returns (address) {
+        return super.getCtf();
     }
 }

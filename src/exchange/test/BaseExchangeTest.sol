@@ -19,7 +19,7 @@ import { ISignaturesEE } from "exchange/interfaces/ISignatures.sol";
 import { IConditionalTokens } from "exchange/interfaces/IConditionalTokens.sol";
 
 import { CalculatorHelper } from "exchange/libraries/CalculatorHelper.sol";
-import { Order, Side, MatchType, OrderStatus, SignatureType } from "exchange/libraries/OrderStructs.sol";
+import { Order, OrderIntent, Side, MatchType, OrderStatus, SignatureType, Intent } from "exchange/libraries/OrderStructs.sol";
 
 contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausableEE, ITradingEE, ISignaturesEE {
     mapping(address => mapping(address => mapping(uint256 => uint256))) private _checkpoints1155;
@@ -85,46 +85,60 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
         uint256 makerAmount,
         uint256 takerAmount,
         uint256 feeRateBps,
-        Side side
-    ) internal returns (Order memory) {
+        Side side,
+        bytes32 questionId
+    ) internal returns (OrderIntent memory) {
         address maker = vm.addr(pk);
-        Order memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side);
-        order.feeRateBps = feeRateBps;
-        order.signature = _signMessage(pk, exchange.hashOrder(order));
+        OrderIntent memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId);
+        order.order.feeRateBps = feeRateBps;
+        order.order.signature = _signMessage(pk, exchange.hashOrder(order.order));
         return order;
     }
 
-    function _createAndSignOrder(uint256 pk, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side)
+    function _createAndSignOrder(uint256 pk, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId)
         internal
-        returns (Order memory)
+        returns (OrderIntent memory)
     {
         address maker = vm.addr(pk);
-        Order memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side);
-        order.signature = _signMessage(pk, exchange.hashOrder(order));
-        return order;
+        OrderIntent memory orderIntent = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId);
+        orderIntent.order.signature = _signMessage(pk, exchange.hashOrder(orderIntent.order));
+        return orderIntent;
     }
 
-    function _createOrder(address maker, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side)
+    function _createOrder(address maker, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId)
         internal
         pure
-        returns (Order memory)
+        returns (OrderIntent memory)
     {
+        Intent intent;
+        if (side == Side.BUY) {
+            intent = Intent.LONG;
+        } else {
+            intent = Intent.SHORT;
+        }
         Order memory order = Order({
             salt: 1,
             signer: maker,
             maker: maker,
             taker: address(0),
+            price: makerAmount,
+            quantity: takerAmount,
+            expiration: 0,
+            nonce: 0,
+            intent: intent,
+            questionId: questionId,
+            feeRateBps: 0,
+            signatureType: SignatureType.EOA,
+            signature: new bytes(0)
+        });
+        OrderIntent memory orderIntent = OrderIntent({
+            order: order,
             tokenId: tokenId,
             makerAmount: makerAmount,
             takerAmount: takerAmount,
-            expiration: 0,
-            nonce: 0,
-            feeRateBps: 0,
-            signatureType: SignatureType.EOA,
-            side: side,
-            signature: new bytes(0)
+            side: side
         });
-        return order;
+        return orderIntent;
     }
 
     function _signMessage(uint256 pk, bytes32 message) internal returns (bytes memory sig) {
@@ -145,6 +159,30 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
 
         uint256 splitAmount = amount / 2;
         IConditionalTokens(ctf).splitPosition(IERC20(address(usdc)), bytes32(0), conditionId, partition, splitAmount);
+        vm.stopPrank();
+    }
+
+    function _mintSpecificToken(address to, uint256 tokenId, uint256 amount) internal {
+        // For testing, we'll mint the specific token by splitting and then transferring the desired amount
+        uint256[] memory partition = new uint256[](2);
+        partition[0] = 1;
+        partition[1] = 2;
+
+        vm.startPrank(to);
+        approve(address(usdc), address(ctf), type(uint256).max);
+        
+        // Mint both tokens first
+        dealAndApprove(address(usdc), to, address(ctf), amount * 2);
+        IConditionalTokens(ctf).splitPosition(IERC20(address(usdc)), bytes32(0), conditionId, partition, amount);
+        
+        // Transfer the opposite token to a burn address to simulate only having the desired token
+        if (tokenId == yes) {
+            // Keep YES tokens, burn NO tokens
+            IERC1155(address(ctf)).safeTransferFrom(to, address(0), no, amount, "");
+        } else if (tokenId == no) {
+            // Keep NO tokens, burn YES tokens
+            IERC1155(address(ctf)).safeTransferFrom(to, address(0), yes, amount, "");
+        }
         vm.stopPrank();
     }
 
