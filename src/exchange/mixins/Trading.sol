@@ -32,6 +32,11 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         _validateOrder(orderHash, orderIntent);
     }
 
+    function updateOrderStatus(OrderIntent memory orderIntent, uint256 makingAmount) external {
+        bytes32 orderHash = hashOrder(orderIntent.order);
+        _updateOrderStatus(orderHash, orderIntent, makingAmount);
+    }
+
     /// @notice Cancels an order
     /// An order can only be cancelled by its maker, the address which holds funds for the order
     /// @notice order - The order to be cancelled
@@ -247,7 +252,25 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     }
 
     function _validatePrice(OrderIntent memory orderIntent) internal pure {
-        uint256 amount = orderIntent.order.price * orderIntent.order.quantity / CalculatorHelper.ONE_SIX;
+        bool isYes = true;
+        if (orderIntent.order.intent == Intent.LONG) {
+            if (orderIntent.side == Side.BUY) {
+                isYes = true;
+            } else {
+                isYes = false;
+            }
+        } else {
+            if (orderIntent.side == Side.SELL) {
+                isYes = true;
+            } else {
+                isYes = false;
+            }
+        }
+        uint256 price = orderIntent.order.price;
+        if (!isYes) {
+            price = CalculatorHelper.ONE - price;
+        }
+        uint256 amount = price * orderIntent.order.quantity / CalculatorHelper.ONE_SIX;
         if (orderIntent.side == Side.BUY) {
             require(orderIntent.makerAmount == amount, "Invalid maker amount in buy order");
             require(orderIntent.takerAmount == orderIntent.order.quantity, "Invalid taker amount in buy order");
