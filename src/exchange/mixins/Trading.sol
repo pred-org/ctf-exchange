@@ -268,7 +268,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         }
         uint256 price = orderIntent.order.price;
         if (!isYes) {
-            price = CalculatorHelper.ONE - price;
+            price = CalculatorHelper.ONE_SIX - price;
         }
         uint256 amount = price * orderIntent.order.quantity / CalculatorHelper.ONE_SIX;
         if (orderIntent.side == Side.BUY) {
