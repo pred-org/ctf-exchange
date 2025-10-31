@@ -91,8 +91,27 @@ echo "USDP deployed at: $USDP"
 # Verify the contract
 echo "Verifying contract on blockchain explorer..."
 if [ "$1" = "testnet" ]; then
-    echo "Contract verification command for testnet:"
-    echo "forge verify-contract $USDP src/USDP.sol:USDP --chain-id 10143 --etherscan-api-key YOUR_API_KEY --constructor-args $(cast abi-encode "constructor(address)" $OWNER)"
+    echo "Verifying contract on Base Sepolia (Basescan)..."
+    if [ -z "$ETHERSCAN_API_KEY" ]; then
+        echo "ERROR: ETHERSCAN_API_KEY environment variable is not set"
+        echo "Please set ETHERSCAN_API_KEY in your .env file for contract verification"
+        exit 1
+    fi
+    
+    # Verify on Base Sepolia (Basescan)
+    echo "Running contract verification..."
+    forge verify-contract $USDP src/USDP.sol:USDP \
+        --chain-id 84532 \
+        --etherscan-api-key $ETHERSCAN_API_KEY \
+        --constructor-args $(cast abi-encode "constructor(address)" $OWNER)
+    
+    if [ $? -eq 0 ]; then
+        echo "Contract successfully verified on Basescan!"
+        echo "View contract at: https://sepolia.basescan.org/address/$USDP"
+    else
+        echo "Contract verification failed. You can try manually:"
+        echo "forge verify-contract $USDP src/USDP.sol:USDP --chain-id 84532 --etherscan-api-key $ETHERSCAN_API_KEY --constructor-args \$(cast abi-encode \"constructor(address)\" $OWNER)"
+    fi
 elif [ "$1" = "mainnet" ]; then
     echo "Contract verification command for mainnet:"
     echo "forge verify-contract $USDP src/USDP.sol:USDP --chain-id 137 --etherscan-api-key YOUR_API_KEY --constructor-args $(cast abi-encode "constructor(address)" $OWNER)"
