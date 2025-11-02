@@ -88,6 +88,11 @@ contract CTFExchange is
         _matchOrders(takerOrder, makerOrders, takerFillAmount, makerFillAmounts);
     }
 
+    function performOrderChecks(OrderIntent memory orderIntent, uint256 makingAmount) external onlyOperator notPaused returns (uint256, bytes32) {
+        (uint256 takingAmount, bytes32 orderHash) = _performOrderChecks(orderIntent, makingAmount);
+        return (takingAmount, orderHash);
+    }
+
     function updateOrderStatus(OrderIntent memory orderIntent, uint256 makingAmount) external onlyOperator notPaused {
         bytes32 orderHash = hashOrder(orderIntent.order);
         _updateOrderStatus(orderHash, orderIntent, makingAmount);
