@@ -242,8 +242,11 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
 
         takingAmount = CalculatorHelper.calculateTakingAmount(making, orderIntent.makerAmount, orderIntent.takerAmount);
 
+        uint256 remainingAmount = making;
+        if (orderIntent.side == Side.BUY) remainingAmount = takingAmount;
+
         // Update the order status in storage
-        _updateOrderStatus(orderHash, orderIntent, making);
+        _updateOrderStatus(orderHash, orderIntent, remainingAmount);
     }
 
     function _validatePrice(OrderIntent memory orderIntent) internal pure {
@@ -409,7 +412,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         }
     }
 
-    function _updateOrderStatus(bytes32 orderHash, OrderIntent memory order, uint256 makingAmount)
+    function _updateOrderStatus(bytes32 orderHash, OrderIntent memory order, uint256 remainingAmount)
         internal
         returns (uint256 remaining)
     {
@@ -418,13 +421,13 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         remaining = status.remaining;
 
         // Update remaining if the order is new/has not been filled
-        remaining = remaining == 0 ? order.makerAmount : remaining;
+        remaining = remaining == 0 ? order.order.quantity : remaining;
 
-        // Throw if the makingAmount(amount to be filled) is greater than the amount available
-        if (makingAmount > remaining) revert MakingGtRemaining();
+        // Throw if the remainingAmount(amount to be filled) is greater than the amount available
+        if (remainingAmount > remaining) revert MakingGtRemaining();
 
-        // Update remaining using the makingAmount
-        remaining = remaining - makingAmount;
+        // Update remaining using the remainingAmount
+        remaining = remaining - remainingAmount;
 
         // If order is completely filled, update isFilledOrCancelled in storage
         if (remaining == 0) status.isFilledOrCancelled = true;
