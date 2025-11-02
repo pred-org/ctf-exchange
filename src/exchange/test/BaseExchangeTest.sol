@@ -86,43 +86,66 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
         uint256 takerAmount,
         uint256 feeRateBps,
         Side side,
-        bytes32 questionId
+        bytes32 questionId,
+        Intent intent
     ) internal returns (OrderIntent memory) {
         address maker = vm.addr(pk);
-        OrderIntent memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId);
+        OrderIntent memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId, intent);
         order.order.feeRateBps = feeRateBps;
         order.order.signature = _signMessage(pk, exchange.hashOrder(order.order));
         return order;
     }
 
-    function _createAndSignOrder(uint256 pk, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId)
+    function _createAndSignOrder(uint256 pk, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId, Intent intent)
         internal
         returns (OrderIntent memory)
     {
         address maker = vm.addr(pk);
-        OrderIntent memory orderIntent = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId);
+        OrderIntent memory orderIntent = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId, intent);
         orderIntent.order.signature = _signMessage(pk, exchange.hashOrder(orderIntent.order));
         return orderIntent;
     }
 
-    function _createOrder(address maker, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId)
+    function _createOrder(address maker, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId, Intent intent)
         internal
         pure
         returns (OrderIntent memory)
     {
-        Intent intent;
+        uint256 price;
+        uint256 quantity;
         if (side == Side.BUY) {
-            intent = Intent.LONG;
+            price = (makerAmount * 1e6) / takerAmount;
+            quantity = takerAmount;
         } else {
-            intent = Intent.SHORT;
+            price = (takerAmount * 1e6) / makerAmount;
+            quantity = makerAmount;
         }
+
+        bool isYes = true;
+        if (intent == Intent.LONG) {
+            if (side == Side.BUY) {
+                isYes = true;
+            } else {
+                isYes = false;
+            }
+        } else {
+            if (side == Side.SELL) {
+                isYes = true;
+            } else {
+                isYes = false;
+            }
+        }
+        if (!isYes) {
+            price = 1e6 - price;
+        }
+
         Order memory order = Order({
             salt: 1,
             signer: maker,
             maker: maker,
             taker: address(0),
-            price: makerAmount,
-            quantity: takerAmount,
+            price: price,
+            quantity: quantity,
             expiration: 0,
             nonce: 0,
             intent: intent,
