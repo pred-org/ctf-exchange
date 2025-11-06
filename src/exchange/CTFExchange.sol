@@ -37,6 +37,10 @@ contract CTFExchange is
         Signatures(_proxyFactory, _safeFactory)
     { }
 
+    function setFeeRatio(uint256 _feeRatio) external onlyAdmin {
+        feeRatio = _feeRatio;
+    }
+
     /*//////////////////////////////////////////////////////////////
                         PAUSE
     //////////////////////////////////////////////////////////////*/

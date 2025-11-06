@@ -19,6 +19,9 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     /// @notice Mapping of orders to their current status
     mapping(bytes32 => OrderStatus) public orderStatus;
 
+    uint256 public constant BPS_DIVISOR = 10_000;
+    uint256 public feeRatio = BPS_DIVISOR;
+
     /// @notice Gets the status of an order
     /// @param orderHash    - The hash of the order
     function getOrderStatus(bytes32 orderHash) public view returns (OrderStatus memory) {
@@ -92,7 +95,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         (uint256 taking, bytes32 orderHash) = _performOrderChecks(order, making);
 
         uint256 fee = CalculatorHelper.calculateFee(
-            order.order.feeRateBps, order.side == Side.BUY ? taking : making, order.makerAmount, order.takerAmount, order.side
+            order.order.feeRateBps, order.side == Side.BUY ? taking : making, order.makerAmount, order.takerAmount, order.side, feeRatio
         );
 
         (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(order);
@@ -149,7 +152,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
 
         taking = _updateTakingWithSurplus(taking, takerAssetId);
         uint256 fee = CalculatorHelper.calculateFee(
-            takerOrder.order.feeRateBps, takerOrder.side == Side.BUY ? taking : making, making, taking, takerOrder.side
+            takerOrder.order.feeRateBps, takerOrder.side == Side.BUY ? taking : making, making, taking, takerOrder.side, BPS_DIVISOR
         );
 
         // Execute transfers
@@ -203,7 +206,8 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
             makerOrder.side == Side.BUY ? taking : making,
             makerOrder.makerAmount,
             makerOrder.takerAmount,
-            makerOrder.side
+            makerOrder.side,
+            feeRatio
         );
         (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(makerOrder);
 
