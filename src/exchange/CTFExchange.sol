@@ -38,7 +38,7 @@ contract CTFExchange is
     { }
 
     function setFeeRatio(uint256 _feeRatio) external onlyAdmin {
-        feeRatio = _feeRatio;
+        FEE_RATIO = _feeRatio;
     }
 
     /*//////////////////////////////////////////////////////////////
