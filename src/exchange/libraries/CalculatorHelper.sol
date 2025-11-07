@@ -30,7 +30,8 @@ library CalculatorHelper {
         uint256 outcomeTokens,
         uint256 makerAmount,
         uint256 takerAmount,
-        Side side
+        Side side,
+        uint256 makerRatio
     ) internal pure returns (uint256 fee) {
         if (feeRateBps > 0) {
             uint256 price = _calculatePrice(makerAmount, takerAmount, side);
@@ -45,6 +46,8 @@ library CalculatorHelper {
                     fee = feeRateBps * min(price, ONE - price) * outcomeTokens / (BPS_DIVISOR * ONE);
                 }
             }
+            // Apply maker ratio to the fee
+            fee = fee * makerRatio / BPS_DIVISOR;
         }
     }
 
