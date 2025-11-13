@@ -78,7 +78,7 @@ abstract contract Signatures is ISignatures, PolyFactoryHelper {
         return ECDSA.recover(structHash, signature) == signer;
     }
 
-    /// @notice Verifies a signature signed by a Polymarket proxy wallet
+    /// @notice Verifies a signature signed by a Pred's proxy wallet
     // Verifies that:
     // 1) the ECDSA signature is valid
     // 2) the Proxy wallet is owned by the signer
@@ -94,7 +94,7 @@ abstract contract Signatures is ISignatures, PolyFactoryHelper {
         return verifyECDSASignature(signer, structHash, signature) && getPolyProxyWalletAddress(signer) == proxyWallet;
     }
 
-    /// @notice Verifies a signature signed by a Polymarket Gnosis safe
+    /// @notice Verifies a signature signed by a Pred's Gnosis safe
     // Verifies that:
     // 1) the ECDSA signature is valid
     // 2) the Safe is owned by the signer

@@ -18,7 +18,7 @@ import { Order, OrderIntent } from "./libraries/OrderStructs.sol";
 
 /// @title CTF Exchange
 /// @notice Implements logic for trading CTF assets
-/// @author Polymarket
+/// @author Pred
 contract CTFExchange is
     BaseExchange,
     Auth,
@@ -26,7 +26,7 @@ contract CTFExchange is
     Fees,
     Pausable,
     AssetOperations,
-    Hashing("Polymarket CTF Exchange", "1"),
+    Hashing("Pred CTF Exchange", "1"),
     NonceManager,
     Registry,
     Signatures,
