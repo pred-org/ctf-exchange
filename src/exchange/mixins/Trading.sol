@@ -20,7 +20,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     mapping(bytes32 => OrderStatus) public orderStatus;
 
     uint256 public constant BPS_DIVISOR = 10_000;
-    uint256 public FEE_RATIO = BPS_DIVISOR;
+    uint256 public FEE_RATIO = 3333;
 
     /// @notice Gets the status of an order
     /// @param orderHash    - The hash of the order
@@ -237,10 +237,6 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         // Validate order
         _validateOrder(orderHash, orderIntent);
 
-        // Validate intent constraints
-        // TODO: Need to update the tests
-        _validateIntentConstraints(orderIntent);
-
         // Calculate taking amount
         _validatePrice(orderIntent);
 
@@ -279,24 +275,6 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         } else {
             require(orderIntent.takerAmount == amount, "Invalid taker amount in sell order");
             require(orderIntent.makerAmount == orderIntent.order.quantity, "Invalid maker amount in sell order");
-        }
-    }
-
-    /// @notice Validates that the user doesn't hold conflicting tokens based on intent and side
-    /// @param orderIntent The order intent to validate
-    function _validateIntentConstraints(OrderIntent memory orderIntent) internal view {
-        // For SHORT intent with BUY side and NO token, ensure user doesn't hold YES token
-        if (orderIntent.order.intent == Intent.SHORT && orderIntent.side == Side.BUY) {
-            uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
-            uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
-            if (userBalance > 0) revert UserHoldsConflictingToken();
-        }
-        
-        // For LONG intent with BUY side and YES token, ensure user doesn't hold NO token
-        if (orderIntent.order.intent == Intent.LONG && orderIntent.side == Side.BUY) {
-            uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
-            uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
-            if (userBalance > 0) revert UserHoldsConflictingToken();
         }
     }
 

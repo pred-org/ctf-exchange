@@ -6,7 +6,7 @@ import { USDP } from "../src/USDP.sol";
 
 /// @title DeployUSDP
 /// @notice Script to deploy the USDP token contract
-/// @author Polymarket
+/// @author Pred
 contract DeployUSDP is Script {
     /// @notice Deploys the USDP contract
     /// @param owner - The owner address for the USDP token

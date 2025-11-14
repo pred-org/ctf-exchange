@@ -18,7 +18,7 @@ import { Order, OrderIntent } from "./libraries/OrderStructs.sol";
 
 /// @title CTF Exchange
 /// @notice Implements logic for trading CTF assets
-/// @author Polymarket
+/// @author Pred
 contract CTFExchange is
     BaseExchange,
     Auth,
@@ -26,19 +26,26 @@ contract CTFExchange is
     Fees,
     Pausable,
     AssetOperations,
-    Hashing("Polymarket CTF Exchange", "1"),
+    Hashing("Pred CTF Exchange", "1"),
     NonceManager,
     Registry,
     Signatures,
     Trading
 {
+    /// @notice Emitted when the fee ratio is changed
+    /// @param oldFeeRatio The previous fee ratio
+    /// @param newFeeRatio The new fee ratio
+    event FeeRatioChanged(uint256 oldFeeRatio, uint256 newFeeRatio);
+
     constructor(address _collateral, address _ctf, address _proxyFactory, address _safeFactory)
         Assets(_collateral, _ctf)
         Signatures(_proxyFactory, _safeFactory)
     { }
 
     function setFeeRatio(uint256 _feeRatio) external onlyAdmin {
+        uint256 oldFeeRatio = FEE_RATIO;
         FEE_RATIO = _feeRatio;
+        emit FeeRatioChanged(oldFeeRatio, _feeRatio);
     }
 
     /*//////////////////////////////////////////////////////////////
