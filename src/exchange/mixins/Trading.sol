@@ -266,9 +266,8 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
             }
         }
 
-        bytes32 conditionIdQuestion = IConditionalTokens(getCtfAddress()).getConditionId(getCtfAddress(), orderIntent.order.questionId, 2);
-        bytes32 conditionIdToken = getConditionId(orderIntent.tokenId);
-        require(conditionIdQuestion == conditionIdToken, "Invalid intent");
+        uint256 positionId = IConditionalTokens(getCtfAddress()).getPositionId(orderIntent.order.questionId, isYes);
+        require(positionId == orderIntent.tokenId, "Question ID mismatch");
 
         uint256 price = orderIntent.order.price;
         if (!isYes) {

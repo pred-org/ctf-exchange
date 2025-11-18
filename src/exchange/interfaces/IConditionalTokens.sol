@@ -88,4 +88,11 @@ interface IConditionalTokens {
     /// @param collateralToken Collateral token which backs the position.
     /// @param collectionId ID of the outcome collection associated with this position.
     function getPositionId(IERC20 collateralToken, bytes32 collectionId) external pure returns (uint256);
+
+    /// @dev Constructs a position ID from a question ID and an outcome. 
+    /// NOTE: This is negRiskAdapter specific. It can only be used if negRiskAdapter is being passed as the ctf contract.
+    /// @param _questionId The ID of the question.
+    /// @param _outcome The outcome.
+    /// @return The position ID.
+    function getPositionId(bytes32 _questionId, bool _outcome) external pure returns (uint256);
 }
