@@ -12,6 +12,7 @@ import { IERC1155 } from "openzeppelin-contracts/token/ERC1155/IERC1155.sol";
 
 import { CalculatorHelper } from "../libraries/CalculatorHelper.sol";
 import { Order, Side, MatchType, OrderStatus, Intent, OrderIntent } from "../libraries/OrderStructs.sol";
+import { IConditionalTokens } from "../interfaces/IConditionalTokens.sol";
 
 /// @title Trading
 /// @notice Implements logic for trading CTF assets
@@ -249,7 +250,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         _updateOrderStatus(orderHash, orderIntent, remainingAmount);
     }
 
-    function _validatePrice(OrderIntent memory orderIntent) internal pure {
+    function _validatePrice(OrderIntent memory orderIntent) internal view {
         bool isYes = true;
         if (orderIntent.order.intent == Intent.LONG) {
             if (orderIntent.side == Side.BUY) {
@@ -264,6 +265,11 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
                 isYes = false;
             }
         }
+
+        bytes32 conditionIdQuestion = IConditionalTokens(getCtfAddress()).getConditionId(getCtfAddress(), orderIntent.order.questionId, 2);
+        bytes32 conditionIdToken = getConditionId(orderIntent.tokenId);
+        require(conditionIdQuestion == conditionIdToken, "Invalid intent");
+
         uint256 price = orderIntent.order.price;
         if (!isYes) {
             price = CalculatorHelper.ONE_SIX - price;
