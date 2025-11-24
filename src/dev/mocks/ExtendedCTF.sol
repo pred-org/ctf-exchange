@@ -113,7 +113,21 @@ contract ExtendedCTF is IConditionalTokens, IERC1155Receiver {
         uint256[] calldata partition,
         uint256 amount
     ) external {
-        // Delegate to baseCTF first - it will burn tokens from ExtendedCTF and mint/transfer to ExtendedCTF
+        // ExtendedCTF needs to pull tokens from msg.sender first, then baseCTF will burn from ExtendedCTF
+        // Calculate position IDs that need to be transferred
+        uint256[] memory positionIds = new uint256[](partition.length);
+        for (uint256 i = 0; i < partition.length; i++) {
+            bytes32 collectionId = baseCTF.getCollectionId(parentCollectionId, conditionId, partition[i]);
+            positionIds[i] = baseCTF.getPositionId(collateralToken, collectionId);
+        }
+        // Transfer tokens from the caller to ExtendedCTF
+        uint256[] memory amounts = new uint256[](partition.length);
+        for (uint256 i = 0; i < partition.length; i++) {
+            amounts[i] = amount;
+        }
+        IERC1155(address(baseCTF)).safeBatchTransferFrom(msg.sender, address(this), positionIds, amounts, "");
+        
+        // Delegate to baseCTF - it will burn tokens from ExtendedCTF and mint/transfer to ExtendedCTF
         baseCTF.mergePositions(collateralToken, parentCollectionId, conditionId, partition, amount);
         // If merging to collateral (parentCollectionId is 0), transfer the collateral back to the original caller
         if (parentCollectionId == bytes32(0)) {

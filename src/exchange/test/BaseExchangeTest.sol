@@ -277,12 +277,12 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
         return CalculatorHelper._calculatePrice(makerAmount, takerAmount, side);
     }
 
-    function calculateFee(uint256 _feeRate, uint256 _amount, uint256 makerAmount, uint256 takerAmount, Side side)
+    function calculateFee(uint256 _feeRate, uint256 _amount, uint256 makerAmount, uint256 takerAmount, Side side, uint256 feeRatio)
         internal
         view
         returns (uint256)
     {
-        return CalculatorHelper.calculateFee(_feeRate, _amount, makerAmount, takerAmount, side, exchange.BPS_DIVISOR());
+        return CalculatorHelper.calculateFee(_feeRate, _amount, makerAmount, takerAmount, side, feeRatio);
     }
 
     function _getTakingAmount(uint256 _making, uint256 _makerAmount, uint256 _takerAmount)
