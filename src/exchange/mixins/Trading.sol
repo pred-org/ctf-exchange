@@ -12,12 +12,16 @@ import { IERC1155 } from "openzeppelin-contracts/token/ERC1155/IERC1155.sol";
 
 import { CalculatorHelper } from "../libraries/CalculatorHelper.sol";
 import { Order, Side, MatchType, OrderStatus, Intent, OrderIntent } from "../libraries/OrderStructs.sol";
+import { IConditionalTokens } from "../interfaces/IConditionalTokens.sol";
 
 /// @title Trading
 /// @notice Implements logic for trading CTF assets
 abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, INonceManager, IAssetOperations {
     /// @notice Mapping of orders to their current status
     mapping(bytes32 => OrderStatus) public orderStatus;
+
+    uint256 public constant BPS_DIVISOR = 10_000;
+    uint256 public FEE_RATIO = 3333;
 
     /// @notice Gets the status of an order
     /// @param orderHash    - The hash of the order
@@ -92,7 +96,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         (uint256 taking, bytes32 orderHash) = _performOrderChecks(order, making);
 
         uint256 fee = CalculatorHelper.calculateFee(
-            order.order.feeRateBps, order.side == Side.BUY ? taking : making, order.makerAmount, order.takerAmount, order.side
+            order.order.feeRateBps, order.side == Side.BUY ? taking : making, order.makerAmount, order.takerAmount, order.side, FEE_RATIO
         );
 
         (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(order);
@@ -149,7 +153,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
 
         taking = _updateTakingWithSurplus(taking, takerAssetId);
         uint256 fee = CalculatorHelper.calculateFee(
-            takerOrder.order.feeRateBps, takerOrder.side == Side.BUY ? taking : making, making, taking, takerOrder.side
+            takerOrder.order.feeRateBps, takerOrder.side == Side.BUY ? taking : making, making, taking, takerOrder.side, BPS_DIVISOR
         );
 
         // Execute transfers
@@ -203,7 +207,8 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
             makerOrder.side == Side.BUY ? taking : making,
             makerOrder.makerAmount,
             makerOrder.takerAmount,
-            makerOrder.side
+            makerOrder.side,
+            FEE_RATIO
         );
         (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(makerOrder);
 
@@ -233,20 +238,19 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         // Validate order
         _validateOrder(orderHash, orderIntent);
 
-        // Validate intent constraints
-        // TODO: Need to update the tests
-        _validateIntentConstraints(orderIntent);
-
         // Calculate taking amount
         _validatePrice(orderIntent);
 
         takingAmount = CalculatorHelper.calculateTakingAmount(making, orderIntent.makerAmount, orderIntent.takerAmount);
 
+        uint256 remainingAmount = making;
+        if (orderIntent.side == Side.BUY) remainingAmount = takingAmount;
+
         // Update the order status in storage
-        _updateOrderStatus(orderHash, orderIntent, making);
+        _updateOrderStatus(orderHash, orderIntent, remainingAmount);
     }
 
-    function _validatePrice(OrderIntent memory orderIntent) internal pure {
+    function _validatePrice(OrderIntent memory orderIntent) internal view {
         bool isYes = true;
         if (orderIntent.order.intent == Intent.LONG) {
             if (orderIntent.side == Side.BUY) {
@@ -261,6 +265,10 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
                 isYes = false;
             }
         }
+
+        uint256 positionId = IConditionalTokens(getCtfAddress()).getPositionId(orderIntent.order.questionId, isYes);
+        if (positionId != orderIntent.tokenId) revert InvalidIntent();
+
         uint256 price = orderIntent.order.price;
         if (!isYes) {
             price = CalculatorHelper.ONE_SIX - price;
@@ -272,24 +280,6 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         } else {
             require(orderIntent.takerAmount == amount, "Invalid taker amount in sell order");
             require(orderIntent.makerAmount == orderIntent.order.quantity, "Invalid maker amount in sell order");
-        }
-    }
-
-    /// @notice Validates that the user doesn't hold conflicting tokens based on intent and side
-    /// @param orderIntent The order intent to validate
-    function _validateIntentConstraints(OrderIntent memory orderIntent) internal view {
-        // For SHORT intent with BUY side and NO token, ensure user doesn't hold YES token
-        if (orderIntent.order.intent == Intent.SHORT && orderIntent.side == Side.BUY) {
-            uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
-            uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
-            if (userBalance > 0) revert UserHoldsConflictingToken();
-        }
-        
-        // For LONG intent with BUY side and YES token, ensure user doesn't hold NO token
-        if (orderIntent.order.intent == Intent.LONG && orderIntent.side == Side.BUY) {
-            uint256 oppositeTokenId = _getOppositeTokenId(orderIntent.tokenId);
-            uint256 userBalance = IERC1155(getCtfAddress()).balanceOf(orderIntent.order.maker, oppositeTokenId);
-            if (userBalance > 0) revert UserHoldsConflictingToken();
         }
     }
 
@@ -409,7 +399,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         }
     }
 
-    function _updateOrderStatus(bytes32 orderHash, OrderIntent memory order, uint256 makingAmount)
+    function _updateOrderStatus(bytes32 orderHash, OrderIntent memory order, uint256 remainingAmount)
         internal
         returns (uint256 remaining)
     {
@@ -418,13 +408,13 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         remaining = status.remaining;
 
         // Update remaining if the order is new/has not been filled
-        remaining = remaining == 0 ? order.makerAmount : remaining;
+        remaining = remaining == 0 ? order.order.quantity : remaining;
 
-        // Throw if the makingAmount(amount to be filled) is greater than the amount available
-        if (makingAmount > remaining) revert MakingGtRemaining();
+        // Throw if the remainingAmount(amount to be filled) is greater than the amount available
+        if (remainingAmount > remaining) revert MakingGtRemaining();
 
-        // Update remaining using the makingAmount
-        remaining = remaining - makingAmount;
+        // Update remaining using the remainingAmount
+        remaining = remaining - remainingAmount;
 
         // If order is completely filled, update isFilledOrCancelled in storage
         if (remaining == 0) status.isFilledOrCancelled = true;
