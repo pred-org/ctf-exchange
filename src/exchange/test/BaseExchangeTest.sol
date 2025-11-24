@@ -21,6 +21,10 @@ import { IConditionalTokens } from "exchange/interfaces/IConditionalTokens.sol";
 import { CalculatorHelper } from "exchange/libraries/CalculatorHelper.sol";
 import { Order, OrderIntent, Side, MatchType, OrderStatus, SignatureType, Intent } from "exchange/libraries/OrderStructs.sol";
 
+import { ExtendedCTF } from "dev/mocks/ExtendedCTF.sol";
+
+// import { ConditionalTokens } from "conditional-tokens-contracts-private/contracts/ConditionalTokens.sol";
+
 contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausableEE, ITradingEE, ISignaturesEE {
     mapping(address => mapping(address => mapping(uint256 => uint256))) private _checkpoints1155;
 
@@ -55,8 +59,15 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
 
         usdc = new USDC();
         vm.label(address(usdc), "USDC");
-        ctf = IConditionalTokens(Deployer.ConditionalTokens());
+        address baseCTF = Deployer.ConditionalTokens();
+        ctf = IConditionalTokens(address(new ExtendedCTF(baseCTF)));
         vm.label(address(ctf), "CTF");
+
+        // Set the collateral token and oracle for the ExtendedCTF
+        vm.startPrank(admin);
+        ExtendedCTF(address(ctf)).setWcol(IERC20(address(usdc)));
+        ExtendedCTF(address(ctf)).setOracle(admin);
+        vm.stopPrank();
 
         conditionId = _prepareCondition(admin, questionID);
         yes = _getPositionId(2);
@@ -113,11 +124,28 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
     {
         uint256 price;
         uint256 quantity;
-        if (side == Side.BUY) {
-            price = (makerAmount * 1e6) / takerAmount;
+        if (makerAmount == 0 || takerAmount == 0) {
+            price = 0;
+            quantity = 0;
+        } else if (side == Side.BUY) {
+            // Check for overflow: if makerAmount * 1e6 would overflow, cap the price to 1e6
+            if (makerAmount > type(uint256).max / 1e6) {
+                price = 1e6;
+            } else {
+                price = (makerAmount * 1e6) / takerAmount;
+                // Cap price to 1e6 to prevent issues later
+                if (price > 1e6) price = 1e6;
+            }
             quantity = takerAmount;
         } else {
-            price = (takerAmount * 1e6) / makerAmount;
+            // Check for overflow: if takerAmount * 1e6 would overflow, cap the price to 1e6
+            if (takerAmount > type(uint256).max / 1e6) {
+                price = 1e6;
+            } else {
+                price = (takerAmount * 1e6) / makerAmount;
+                // Cap price to 1e6 to prevent issues later
+                if (price > 1e6) price = 1e6;
+            }
             quantity = makerAmount;
         }
 
@@ -136,7 +164,12 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
             }
         }
         if (!isYes) {
-            price = 1e6 - price;
+            // Ensure price doesn't exceed 1e6 to prevent underflow
+            if (price > 1e6) {
+                price = 0;
+            } else {
+                price = 1e6 - price;
+            }
         }
 
         Order memory order = Order({
@@ -179,6 +212,9 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
 
         dealAndApprove(address(usdc), to, spender, amount);
         IERC1155(address(ctf)).setApprovalForAll(spender, true);
+        // Also set approval on the base CTF contract for ExtendedCTF wrapper
+        // since ExtendedCTF will be calling baseCTF's safeTransferFrom on behalf of the exchange
+        IERC1155(address(ExtendedCTF(address(ctf)).baseCTF())).setApprovalForAll(address(ctf), true);
 
         uint256 splitAmount = amount / 2;
         IConditionalTokens(ctf).splitPosition(IERC20(address(usdc)), bytes32(0), conditionId, partition, splitAmount);
@@ -243,10 +279,10 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
 
     function calculateFee(uint256 _feeRate, uint256 _amount, uint256 makerAmount, uint256 takerAmount, Side side)
         internal
-        pure
+        view
         returns (uint256)
     {
-        return CalculatorHelper.calculateFee(_feeRate, _amount, makerAmount, takerAmount, side);
+        return CalculatorHelper.calculateFee(_feeRate, _amount, makerAmount, takerAmount, side, exchange.BPS_DIVISOR());
     }
 
     function _getTakingAmount(uint256 _making, uint256 _makerAmount, uint256 _takerAmount)
