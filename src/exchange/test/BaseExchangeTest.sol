@@ -21,6 +21,10 @@ import { IConditionalTokens } from "exchange/interfaces/IConditionalTokens.sol";
 import { CalculatorHelper } from "exchange/libraries/CalculatorHelper.sol";
 import { Order, OrderIntent, Side, MatchType, OrderStatus, SignatureType, Intent } from "exchange/libraries/OrderStructs.sol";
 
+import { ExtendedCTF } from "dev/mocks/ExtendedCTF.sol";
+
+// import { ConditionalTokens } from "conditional-tokens-contracts-private/contracts/ConditionalTokens.sol";
+
 contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausableEE, ITradingEE, ISignaturesEE {
     mapping(address => mapping(address => mapping(uint256 => uint256))) private _checkpoints1155;
 
@@ -55,8 +59,15 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
 
         usdc = new USDC();
         vm.label(address(usdc), "USDC");
-        ctf = IConditionalTokens(Deployer.ConditionalTokens());
+        address baseCTF = Deployer.ConditionalTokens();
+        ctf = IConditionalTokens(address(new ExtendedCTF(baseCTF)));
         vm.label(address(ctf), "CTF");
+
+        // Set the collateral token and oracle for the ExtendedCTF
+        vm.startPrank(admin);
+        ExtendedCTF(address(ctf)).setWcol(IERC20(address(usdc)));
+        ExtendedCTF(address(ctf)).setOracle(admin);
+        vm.stopPrank();
 
         conditionId = _prepareCondition(admin, questionID);
         yes = _getPositionId(2);
@@ -86,43 +97,88 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
         uint256 takerAmount,
         uint256 feeRateBps,
         Side side,
-        bytes32 questionId
+        bytes32 questionId,
+        Intent intent
     ) internal returns (OrderIntent memory) {
         address maker = vm.addr(pk);
-        OrderIntent memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId);
+        OrderIntent memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId, intent);
         order.order.feeRateBps = feeRateBps;
         order.order.signature = _signMessage(pk, exchange.hashOrder(order.order));
         return order;
     }
 
-    function _createAndSignOrder(uint256 pk, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId)
+    function _createAndSignOrder(uint256 pk, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId, Intent intent)
         internal
         returns (OrderIntent memory)
     {
         address maker = vm.addr(pk);
-        OrderIntent memory orderIntent = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId);
+        OrderIntent memory orderIntent = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId, intent);
         orderIntent.order.signature = _signMessage(pk, exchange.hashOrder(orderIntent.order));
         return orderIntent;
     }
 
-    function _createOrder(address maker, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId)
+    function _createOrder(address maker, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId, Intent intent)
         internal
         pure
         returns (OrderIntent memory)
     {
-        Intent intent;
-        if (side == Side.BUY) {
-            intent = Intent.LONG;
+        uint256 price;
+        uint256 quantity;
+        if (makerAmount == 0 || takerAmount == 0) {
+            price = 0;
+            quantity = 0;
+        } else if (side == Side.BUY) {
+            // Check for overflow: if makerAmount * 1e6 would overflow, cap the price to 1e6
+            if (makerAmount > type(uint256).max / 1e6) {
+                price = 1e6;
+            } else {
+                price = (makerAmount * 1e6) / takerAmount;
+                // Cap price to 1e6 to prevent issues later
+                if (price > 1e6) price = 1e6;
+            }
+            quantity = takerAmount;
         } else {
-            intent = Intent.SHORT;
+            // Check for overflow: if takerAmount * 1e6 would overflow, cap the price to 1e6
+            if (takerAmount > type(uint256).max / 1e6) {
+                price = 1e6;
+            } else {
+                price = (takerAmount * 1e6) / makerAmount;
+                // Cap price to 1e6 to prevent issues later
+                if (price > 1e6) price = 1e6;
+            }
+            quantity = makerAmount;
         }
+
+        bool isYes = true;
+        if (intent == Intent.LONG) {
+            if (side == Side.BUY) {
+                isYes = true;
+            } else {
+                isYes = false;
+            }
+        } else {
+            if (side == Side.SELL) {
+                isYes = true;
+            } else {
+                isYes = false;
+            }
+        }
+        if (!isYes) {
+            // Ensure price doesn't exceed 1e6 to prevent underflow
+            if (price > 1e6) {
+                price = 0;
+            } else {
+                price = 1e6 - price;
+            }
+        }
+
         Order memory order = Order({
             salt: 1,
             signer: maker,
             maker: maker,
             taker: address(0),
-            price: makerAmount,
-            quantity: takerAmount,
+            price: price,
+            quantity: quantity,
             expiration: 0,
             nonce: 0,
             intent: intent,
@@ -156,6 +212,9 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
 
         dealAndApprove(address(usdc), to, spender, amount);
         IERC1155(address(ctf)).setApprovalForAll(spender, true);
+        // Also set approval on the base CTF contract for ExtendedCTF wrapper
+        // since ExtendedCTF will be calling baseCTF's safeTransferFrom on behalf of the exchange
+        IERC1155(address(ExtendedCTF(address(ctf)).baseCTF())).setApprovalForAll(address(ctf), true);
 
         uint256 splitAmount = amount / 2;
         IConditionalTokens(ctf).splitPosition(IERC20(address(usdc)), bytes32(0), conditionId, partition, splitAmount);
@@ -218,12 +277,12 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
         return CalculatorHelper._calculatePrice(makerAmount, takerAmount, side);
     }
 
-    function calculateFee(uint256 _feeRate, uint256 _amount, uint256 makerAmount, uint256 takerAmount, Side side)
+    function calculateFee(uint256 _feeRate, uint256 _amount, uint256 makerAmount, uint256 takerAmount, Side side, uint256 feeRatio)
         internal
-        pure
+        view
         returns (uint256)
     {
-        return CalculatorHelper.calculateFee(_feeRate, _amount, makerAmount, takerAmount, side);
+        return CalculatorHelper.calculateFee(_feeRate, _amount, makerAmount, takerAmount, side, feeRatio);
     }
 
     function _getTakingAmount(uint256 _making, uint256 _makerAmount, uint256 _takerAmount)

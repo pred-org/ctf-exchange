@@ -72,7 +72,7 @@ interface IConditionalTokens {
     /// @param outcomeSlotCount The number of outcome slots which should be used for this condition. Must not exceed 256.
     function getConditionId(address oracle, bytes32 questionId, uint256 outcomeSlotCount)
         external
-        pure
+        view
         returns (bytes32);
 
     /// @dev Constructs an outcome collection ID from a parent collection and an outcome collection.
@@ -87,12 +87,12 @@ interface IConditionalTokens {
     /// @dev Constructs a position ID from a collateral token and an outcome collection. These IDs are used as the ERC-1155 ID for this contract.
     /// @param collateralToken Collateral token which backs the position.
     /// @param collectionId ID of the outcome collection associated with this position.
-    function getPositionId(IERC20 collateralToken, bytes32 collectionId) external pure returns (uint256);
+    function getPositionId(IERC20 collateralToken, bytes32 collectionId) external view returns (uint256);
 
     /// @dev Constructs a position ID from a question ID and an outcome. 
     /// NOTE: This is negRiskAdapter specific. It can only be used if negRiskAdapter is being passed as the ctf contract.
     /// @param _questionId The ID of the question.
     /// @param _outcome The outcome.
     /// @return The position ID.
-    function getPositionId(bytes32 _questionId, bool _outcome) external pure returns (uint256);
+    function getPositionId(bytes32 _questionId, bool _outcome) external view returns (uint256);
 }

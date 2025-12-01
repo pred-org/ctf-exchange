@@ -77,7 +77,7 @@ contract CTFExchangeTest is BaseExchangeTest {
         _mintTestTokens(bob, address(exchange), 1_000_000_000);
         _mintTestTokens(carla, address(exchange), 1_000_000_000);
 
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
 
         vm.expectRevert(Paused.selector);
         vm.prank(carla);
@@ -132,12 +132,12 @@ contract CTFExchangeTest is BaseExchangeTest {
     // }
 
     function testValidate() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         exchange.validateOrder(order);
     }
 
     function testValidateInvalidSig() public {
-        OrderIntent memory order = _createOrder(bob, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createOrder(bob, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
 
         // Incorrect signature(note: signed by carla)
         order.order.signature = _signMessage(carlaPK, exchange.hashOrder(order.order));
@@ -146,14 +146,14 @@ contract CTFExchangeTest is BaseExchangeTest {
     }
 
     function testValidateInvalidSigLength() public {
-        OrderIntent memory order = _createOrder(bob, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createOrder(bob, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         order.order.signature = hex"";
         vm.expectRevert("ECDSA: invalid signature length");
         exchange.validateOrder(order);
     }
 
     function testValidateInvalidNonce() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         vm.prank(bob);
         exchange.incrementNonce();
         vm.expectRevert(InvalidNonce.selector);
@@ -165,7 +165,7 @@ contract CTFExchangeTest is BaseExchangeTest {
     }
 
     function testValidateInvalidSignerMaker() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         // For EOA signature type, signer and maker MUST be the same
         order.order.maker = carla;
         order.order.signatureType = SignatureType.EOA;
@@ -176,7 +176,7 @@ contract CTFExchangeTest is BaseExchangeTest {
     }
 
     function testValidateInvalidExpiration() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         vm.warp(block.timestamp + 1000);
         order.order.expiration = 50;
         vm.expectRevert(OrderExpired.selector);
@@ -184,7 +184,7 @@ contract CTFExchangeTest is BaseExchangeTest {
     }
 
     function testValidateDuplicateOrder() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
 
         _mintTestTokens(bob, address(exchange), 1_000_000_000);
         _mintTestTokens(carla, address(exchange), 1_000_000_000);
@@ -204,7 +204,9 @@ contract CTFExchangeTest is BaseExchangeTest {
             50_000_000,
             100_000_000,
             10000, // Fee of 100%
-            Side.BUY
+            Side.BUY,
+            questionID,
+            Intent.LONG
         );
 
         vm.expectRevert(FeeTooHigh.selector);
@@ -215,7 +217,7 @@ contract CTFExchangeTest is BaseExchangeTest {
         _mintTestTokens(bob, address(exchange), 20_000_000_000);
         _mintTestTokens(carla, address(exchange), 20_000_000_000);
 
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         bytes32 orderHash = exchange.hashOrder(order.order);
 
         vm.expectEmit(true, true, true, true);
@@ -234,8 +236,10 @@ contract CTFExchangeTest is BaseExchangeTest {
         assertCTFBalance(bob, yes, 50_000_000);
 
         // Ensure the order status is as expected
+        // For BUY orders, remaining is in terms of taker amount (outcome tokens)
+        // We filled 25M maker amount = 50M taker amount, so remaining = 100M - 50M = 50M
         OrderStatus memory status = exchange.getOrderStatus(orderHash);
-        assertEq(status.remaining, 25_000_000);
+        assertEq(status.remaining, 50_000_000);
         assertFalse(status.isFilledOrCancelled);
     }
 
@@ -243,7 +247,7 @@ contract CTFExchangeTest is BaseExchangeTest {
         _mintTestTokens(bob, address(exchange), 20_000_000_000);
         _mintTestTokens(carla, address(exchange), 20_000_000_000);
 
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         bytes32 orderHash = exchange.hashOrder(order.order);
 
         // Partially fill the order with carla
@@ -269,12 +273,14 @@ contract CTFExchangeTest is BaseExchangeTest {
             50_000_000,
             100_000_000,
             100, // 1% or 100 bips
-            Side.BUY
+            Side.BUY,
+            questionID,
+            Intent.LONG
         );
         bytes32 orderHash = exchange.hashOrder(order.order);
 
         // Fees are charged on order proceeds, in this case Outcome tokens
-        uint256 expectedFee = calculateFee(100, 50_000_000, order.makerAmount, order.takerAmount, order.side);
+        uint256 expectedFee = calculateFee(100, 50_000_000, order.makerAmount, order.takerAmount, order.side, exchange.FEE_RATIO());
 
         vm.expectEmit(true, true, true, true);
         emit OrderFilled(orderHash, bob, carla, 0, yes, 25_000_000, 50_000_000, expectedFee);
@@ -284,7 +290,7 @@ contract CTFExchangeTest is BaseExchangeTest {
 
         // Ensure the order status is as expected
         OrderStatus memory status = exchange.getOrderStatus(orderHash);
-        assertEq(status.remaining, 25_000_000);
+        assertEq(status.remaining, 50_000_000);
         assertFalse(status.isFilledOrCancelled);
     }
 
@@ -297,12 +303,13 @@ contract CTFExchangeTest is BaseExchangeTest {
         _mintTestTokens(bob, address(exchange), 20_000_000_000);
         _mintTestTokens(carla, address(exchange), 20_000_000_000);
 
-        OrderIntent memory order = _createAndSignOrderWithFee(bobPK, yes, makerAmount, takerAmount, feeRateBps, Side.BUY);
+        OrderIntent memory order = _createAndSignOrderWithFee(bobPK, yes, makerAmount, takerAmount, feeRateBps, Side.BUY, questionID, Intent.LONG);
         bytes32 orderHash = exchange.hashOrder(order.order);
 
-        uint256 remaining = makerAmount - fillAmount;
         uint256 taking = fillAmount * order.takerAmount / order.makerAmount;
-        uint256 expectedFee = calculateFee(feeRateBps, taking, order.makerAmount, order.takerAmount, order.side);
+        // For BUY orders, remaining is in terms of taker amount (outcome tokens)
+        uint256 remaining = takerAmount - taking;
+        uint256 expectedFee = calculateFee(feeRateBps, taking, order.makerAmount, order.takerAmount, order.side, exchange.FEE_RATIO());
 
         vm.expectEmit(true, true, true, true);
         emit OrderFilled(orderHash, bob, carla, 0, yes, fillAmount, taking, expectedFee);
@@ -314,6 +321,7 @@ contract CTFExchangeTest is BaseExchangeTest {
         exchange.fillOrder(order, fillAmount);
 
         // Ensure the order status is as expected
+        // For BUY orders, remaining is stored in taker amount terms
         OrderStatus memory status = exchange.getOrderStatus(orderHash);
         assertEq(status.remaining, remaining);
 
@@ -323,11 +331,15 @@ contract CTFExchangeTest is BaseExchangeTest {
     }
 
     function testFillOrderNonTaker() public {
-        _mintTestTokens(bob, address(exchange), 20_000_000_000);
+        // _mintTestTokens(bob, address(exchange), 20_000_000_000);
         _mintTestTokens(carla, address(exchange), 20_000_000_000);
         _mintTestTokens(admin, address(exchange), 20_000_000_000);
 
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        usdc.mint(bob, 20_000_000_000);
+        vm.prank(bob);
+        usdc.approve(address(exchange), 20_000_000_000);
+
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         order.order.taker = carla;
         bytes32 orderHash = exchange.hashOrder(order.order);
         order.order.signature = _signMessage(bobPK, orderHash);
@@ -411,10 +423,11 @@ contract CTFExchangeTest is BaseExchangeTest {
         _mintTestTokens(carla, address(exchange), 20_000_000_000);
 
         // Create a non-standard order with 0 maker amount
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 0, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 0, 100_000_000, Side.BUY, questionID, Intent.LONG);
 
-        // Reverts since the order does not allocate any tokens to be sold, i.e zero maker amount
-        vm.expectRevert(MakingGtRemaining.selector);
+        // Reverts with validation error since price and quantity are set to 0 when makerAmount is 0
+        // This causes validation to fail: takerAmount (100M) != quantity (0)
+        vm.expectRevert("Invalid taker amount in buy order");
         vm.prank(carla);
         exchange.fillOrder(order, 50_000_000);
     }
@@ -424,28 +437,20 @@ contract CTFExchangeTest is BaseExchangeTest {
         _mintTestTokens(carla, address(exchange), 20_000_000_000);
 
         // Create a non-standard order with 0 taker amount
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 0, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 0, Side.BUY, questionID, Intent.LONG);
 
-        // As such, the order can be successfully filled with *nothing*.
-        // Note: it is up to the user to provide sensible maker and taker amounts
-        // See the below CTF ERC1155 transfer event:
-        // Transferring 0 YES tokens from carla in return for all of the USDC in the order
-        vm.expectEmit(true, true, true, true);
-        emit TransferSingle(address(exchange), carla, bob, yes, 0);
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(order.order), bob, carla, 0, yes, 50_000_000, 0, 0);
-
-        uint256 fillAmount = 50_000_000;
+        // Reverts with validation error since price and quantity are set to 0 when takerAmount is 0
+        // This causes validation to fail: makerAmount (50M) != amount (0)
+        vm.expectRevert("Invalid maker amount in buy order");
         vm.prank(carla);
-        exchange.fillOrder(order, fillAmount);
+        exchange.fillOrder(order, 50_000_000);
     }
 
     function testFillOrderMaliciousOperator() public {
         _mintTestTokens(bob, address(exchange), 20_000_000_000);
         _mintTestTokens(carla, address(exchange), 20_000_000_000);
 
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
 
         // A malicious operator could attempt to pull tokens available in the order maker's wallet
         // Exchange will protect against this and revert
@@ -459,7 +464,7 @@ contract CTFExchangeTest is BaseExchangeTest {
     function testCancelOrder(uint256 makerAmount, uint256 takerAmount, uint256 tokenId) public {
         vm.assume(tokenId > 0);
 
-        OrderIntent memory order = _createAndSignOrder(bobPK, tokenId, makerAmount, takerAmount, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, tokenId, makerAmount, takerAmount, Side.BUY, questionID, Intent.LONG);
         bytes32 orderHash = exchange.hashOrder(order.order);
 
         vm.expectEmit(true, true, true, true);
@@ -471,10 +476,10 @@ contract CTFExchangeTest is BaseExchangeTest {
     function testCancelOrders(uint256 makerAmount, uint256 takerAmount, uint256 tokenId) public {
         vm.assume(tokenId > 0);
 
-        OrderIntent memory o1 = _createAndSignOrder(bobPK, tokenId, makerAmount, takerAmount, Side.BUY);
+        OrderIntent memory o1 = _createAndSignOrder(bobPK, tokenId, makerAmount, takerAmount, Side.BUY, questionID, Intent.LONG);
         bytes32 o1Hash = exchange.hashOrder(o1.order);
 
-        OrderIntent memory o2 = _createAndSignOrder(bobPK, tokenId, makerAmount, takerAmount, Side.SELL);
+        OrderIntent memory o2 = _createAndSignOrder(bobPK, tokenId, makerAmount, takerAmount, Side.SELL, questionID, Intent.SHORT);
         bytes32 o2Hash = exchange.hashOrder(o2.order);
 
         OrderIntent[] memory orders = new OrderIntent[](2);
@@ -490,7 +495,7 @@ contract CTFExchangeTest is BaseExchangeTest {
     }
 
     function testCancelOrderNotOwner() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         vm.expectRevert(NotOwner.selector);
         vm.prank(carla);
         exchange.cancelOrder(order.order);
@@ -500,7 +505,7 @@ contract CTFExchangeTest is BaseExchangeTest {
         _mintTestTokens(bob, address(exchange), 1_000_000_000);
         _mintTestTokens(carla, address(exchange), 1_000_000_000);
 
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
 
         vm.prank(carla);
         exchange.fillOrder(order, 50_000_000);
@@ -511,7 +516,7 @@ contract CTFExchangeTest is BaseExchangeTest {
     }
 
     function testCancelOrderNonExistent() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, 1, 50_000_000, 100_000_000, Side.BUY);
+        OrderIntent memory order = _createAndSignOrder(bobPK, 1, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
 
         // Cancelling a new order is valid, the order will now be unfillable
         vm.prank(bob);
@@ -533,52 +538,52 @@ contract CTFExchangeTest is BaseExchangeTest {
         uint256 actualFee;
         OrderIntent memory order;
 
-        order = _createOrder(bob, yes, 40_000_000, 100_000_000, Side.BUY);
+        order = _createOrder(bob, yes, 40_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         proceeds = 100_000_000;
         expectedFee = 1000000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 20_000_000, 100_000_000, Side.BUY);
+        order = _createOrder(bob, yes, 20_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         proceeds = 100_000_000;
         expectedFee = 1000000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 60_000_000, 100_000_000, Side.BUY);
+        order = _createOrder(bob, yes, 60_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         proceeds = 100_000_000;
         expectedFee = 666666;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 80_000_000, 100_000_000, Side.BUY);
+        order = _createOrder(bob, yes, 80_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         proceeds = 100_000_000;
         expectedFee = 250000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 99_000_000, 100_000_000, Side.BUY);
+        order = _createOrder(bob, yes, 99_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         proceeds = 100_000_000;
         expectedFee = 10101;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 1_000_000, 100_000_000, Side.BUY);
+        order = _createOrder(bob, yes, 1_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         proceeds = 100_000_000;
         expectedFee = 1_000_000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 100_000_000, 500_000_000, Side.BUY);
+        order = _createOrder(bob, yes, 100_000_000, 500_000_000, Side.BUY, questionID, Intent.LONG);
         proceeds = 500_000_000;
         expectedFee = 5_000_000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 1_000, 2_000, Side.BUY);
+        order = _createOrder(bob, yes, 1_000, 2_000, Side.BUY, questionID, Intent.LONG);
         proceeds = 2_000;
         expectedFee = 20;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
     }
 
@@ -589,47 +594,47 @@ contract CTFExchangeTest is BaseExchangeTest {
         uint256 actualFee;
         OrderIntent memory order;
 
-        order = _createOrder(bob, yes, 100_000_000, 40_000_000, Side.SELL);
+        order = _createOrder(bob, yes, 100_000_000, 40_000_000, Side.SELL, questionID, Intent.SHORT);
         proceeds = 100_000_000;
         expectedFee = 400000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 100_000_000, 20_000_000, Side.SELL);
+        order = _createOrder(bob, yes, 100_000_000, 20_000_000, Side.SELL, questionID, Intent.SHORT);
         expectedFee = 200000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 100_000_000, 60_000_000, Side.SELL);
+        order = _createOrder(bob, yes, 100_000_000, 60_000_000, Side.SELL, questionID, Intent.SHORT);
         expectedFee = 400000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 100_000_000, 80_000_000, Side.SELL);
+        order = _createOrder(bob, yes, 100_000_000, 80_000_000, Side.SELL, questionID, Intent.SHORT);
         expectedFee = 200000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 100_000_000, 99_000_000, Side.SELL);
+        order = _createOrder(bob, yes, 100_000_000, 99_000_000, Side.SELL, questionID, Intent.SHORT);
         expectedFee = 10000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 100_000_000, 1_000_000, Side.SELL);
+        order = _createOrder(bob, yes, 100_000_000, 1_000_000, Side.SELL, questionID, Intent.SHORT);
         expectedFee = 10000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 500_000_000, 100_000_000, Side.SELL);
+        order = _createOrder(bob, yes, 500_000_000, 100_000_000, Side.SELL, questionID, Intent.SHORT);
         proceeds = 500_000_000;
         expectedFee = 1_000_000;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
 
-        order = _createOrder(bob, yes, 2_000, 1_000, Side.SELL);
+        order = _createOrder(bob, yes, 2_000, 1_000, Side.SELL, questionID, Intent.SHORT);
         proceeds = 2_000;
         expectedFee = 10;
-        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side);
+        actualFee = calculateFee(feeRateBps, proceeds, order.makerAmount, order.takerAmount, order.side, exchange.BPS_DIVISOR());
         assertEq(actualFee, expectedFee);
     }
 
@@ -642,8 +647,8 @@ contract CTFExchangeTest is BaseExchangeTest {
         );
 
         uint256 expectedProceeds = _getTakingAmount(fillAmount, makerAmount, takerAmount);
-        calculateFee(feeRateBps, expectedProceeds, makerAmount, takerAmount, Side.BUY);
-        calculateFee(feeRateBps, expectedProceeds, takerAmount, makerAmount, Side.SELL);
+        calculateFee(feeRateBps, expectedProceeds, makerAmount, takerAmount, Side.BUY, exchange.BPS_DIVISOR());
+        calculateFee(feeRateBps, expectedProceeds, takerAmount, makerAmount, Side.SELL, exchange.BPS_DIVISOR());
     }
 
     function testCalculateFeeLargePrice() public {
@@ -657,7 +662,7 @@ contract CTFExchangeTest is BaseExchangeTest {
         uint256 outcomeTokens = takerAmount;
 
         // ignore these orders in fee calculation
-        uint256 fee = calculateFee(feeRateBps, outcomeTokens, makerAmount, takerAmount, side);
+        uint256 fee = calculateFee(feeRateBps, outcomeTokens, makerAmount, takerAmount, side, exchange.BPS_DIVISOR());
         assertEq(fee, 0);
     }
 
