@@ -125,16 +125,12 @@ contract CTFExchange is
         _setSafeFactory(_newSafeFactory);
     }
 
-    /// @notice Registers a tokenId, its complement and its conditionId for trading on the Exchange
+    /// @notice Registers a tokenId, its complement, conditionId, and questionId for trading on the Exchange
     /// @param token        - The tokenId being registered
     /// @param complement   - The complement of the tokenId
     /// @param conditionId  - The CTF conditionId
-    function registerToken(uint256 token, uint256 complement, bytes32 conditionId) external onlyAdmin {
-        _registerToken(token, complement, conditionId);
-    }
-
-    /// @notice Gets the CTF contract address - overrides the virtual function from Trading mixin
-    function getCtfAddress() internal view override(Trading) returns (address) {
-        return super.getCtf();
+    /// @param questionId   - The questionId associated with this token pair
+    function registerToken(uint256 token, uint256 complement, bytes32 conditionId, bytes32 questionId) external onlyAdmin {
+        _registerToken(token, complement, conditionId, questionId);
     }
 }

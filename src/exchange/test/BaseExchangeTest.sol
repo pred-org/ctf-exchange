@@ -75,7 +75,7 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
 
         vm.startPrank(admin);
         exchange = new CTFExchange(address(usdc), address(ctf), address(0), address(0));
-        exchange.registerToken(yes, no, conditionId);
+        exchange.registerToken(yes, no, conditionId, questionID);
         exchange.addOperator(bob);
         exchange.addOperator(carla);
         vm.stopPrank();

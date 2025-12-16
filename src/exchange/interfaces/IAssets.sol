@@ -2,7 +2,7 @@
 pragma solidity <0.9.0;
 
 abstract contract IAssets {
-    function getCollateral() public virtual returns (address);
+    function getCollateral() public view virtual returns (address);
 
-    function getCtf() public virtual returns (address);
+    function getCtf() public view virtual returns (address);
 }

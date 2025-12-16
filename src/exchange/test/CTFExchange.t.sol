@@ -95,7 +95,7 @@ contract CTFExchangeTest is BaseExchangeTest {
         emit OrderFilled(exchange.hashOrder(order.order), bob, carla, 0, yes, 50_000_000, 100_000_000, 0);
     }
 
-    function testRegisterToken(uint256 _token0, uint256 _token1, uint256 _conditionId) public {
+    function testRegisterToken(uint256 _token0, uint256 _token1, uint256 _conditionId, bytes32 _questionId) public {
         vm.assume(
             _token0 != yes && _token0 != no && _token1 != yes && _token1 != no && _token1 != _token0 && _token0 > 0
                 && _token1 > 0
@@ -106,7 +106,7 @@ contract CTFExchangeTest is BaseExchangeTest {
         emit TokenRegistered(_token0, _token1, tokenConditionId);
         emit TokenRegistered(_token1, _token0, tokenConditionId);
         vm.prank(admin);
-        exchange.registerToken(_token0, _token1, tokenConditionId);
+        exchange.registerToken(_token0, _token1, tokenConditionId, _questionId);
 
         assertEq(exchange.getComplement(_token0), _token1);
         assertEq(exchange.getComplement(_token1), _token0);
@@ -116,10 +116,10 @@ contract CTFExchangeTest is BaseExchangeTest {
     function testRegisterTokenRevertCases() public {
         vm.startPrank(admin);
         vm.expectRevert(InvalidTokenId.selector);
-        exchange.registerToken(0, 0, bytes32(0));
+        exchange.registerToken(0, 0, bytes32(0), bytes32(0));
 
         vm.expectRevert(AlreadyRegistered.selector);
-        exchange.registerToken(no, yes, bytes32(0));
+        exchange.registerToken(no, yes, bytes32(0), bytes32(0));
     }
 
     // TODO: Need to update the expected hash for new order struct
