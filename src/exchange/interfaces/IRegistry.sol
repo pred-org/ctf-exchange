@@ -15,6 +15,8 @@ abstract contract IRegistry is IRegistryEE {
 
     function getComplement(uint256 tokenId) public view virtual returns (uint256);
 
+    function getTokenIdByQuestion(bytes32 questionId, bool isYes) public view virtual returns (uint256);
+
     function validateTokenId(uint256 tokenId) public view virtual;
 
     function validateComplement(uint256 token0, uint256 token1) public view virtual;

@@ -12,7 +12,6 @@ import { IERC1155 } from "openzeppelin-contracts/token/ERC1155/IERC1155.sol";
 
 import { CalculatorHelper } from "../libraries/CalculatorHelper.sol";
 import { Order, Side, MatchType, OrderStatus, Intent, OrderIntent } from "../libraries/OrderStructs.sol";
-import { IConditionalTokens } from "../interfaces/IConditionalTokens.sol";
 
 /// @title Trading
 /// @notice Implements logic for trading CTF assets
@@ -266,8 +265,9 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
             }
         }
 
-        uint256 positionId = IConditionalTokens(getCtfAddress()).getPositionId(orderIntent.order.questionId, isYes);
-        if (positionId != orderIntent.tokenId) revert InvalidIntent();
+        // Get expected tokenId from registry using questionId and isYes
+        uint256 expectedTokenId = getTokenIdByQuestion(orderIntent.order.questionId, isYes);
+        if (expectedTokenId != orderIntent.tokenId) revert InvalidIntent();
 
         uint256 price = orderIntent.order.price;
         if (!isYes) {
@@ -290,9 +290,6 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         // Use the registry to get the complement (opposite) token
         return getComplement(tokenId);
     }
-
-    /// @notice Gets the CTF contract address - must be implemented by the contract that inherits from Trading
-    function getCtfAddress() internal view virtual returns (address);
 
     /// @notice Fills a maker order using the Exchange as the counterparty
     /// @param makingAmount - Amount to be filled in terms of maker amount
