@@ -1,5 +1,5 @@
 {
-    "name": "polymarket-ctf-exchange",
+    "name": "pred-ctf-exchange",
     "scripts": {
         "test": "forge test"
     },
