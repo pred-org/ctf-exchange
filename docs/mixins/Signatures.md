@@ -3,8 +3,8 @@
 The `CTFExchange` supports three distinct signature types:
 
 - **EOA** - ECDSA EIP712 signatures signed by EOAs
-- **POLY_PROXY** - EIP712 signatures signed by EOAs that own Polymarket Proxy wallets
-- **POLY_GNOSIS_SAFE** - EIP712 signatures signed by EOAs that own Polymarket Gnosis safes
+- **POLY_PROXY** - EIP712 signatures signed by EOAs that own PRED Proxy wallets
+- **POLY_GNOSIS_SAFE** - EIP712 signatures signed by EOAs that own PRED Gnosis safes
 
 The `Signatures` contract provides functions for validating signatures and associated utilities. 
 
@@ -59,7 +59,7 @@ bool // indicates validity of signature
 
 ## `verifyPolyProxySignature`
 
-Verifies a signature created by the owner of a Polymarket proxy wallet. Specifically it verifies that:
+Verifies a signature created by the owner of a PRED proxy wallet. Specifically it verifies that:
 
 - ECDSA signature is valid 
 - Proxy wallet is owned by the signer
@@ -68,7 +68,7 @@ Parameters:
 
 ```java
 address signer // signer
-address proxyWallet // Polymarket proxy wallet (should be one "owned" by signer)
+address proxyWallet // PRED proxy wallet (should be one "owned" by signer)
 bytes32 structHash // Hash of the struct being verified
 bytes signature // Signature to be verified
 ```
@@ -81,7 +81,7 @@ bool // indicates validity of signature
 
 ## `verifyPolySafeSignature`
 
-Verifies a signature created by the owner of a Polymarket Gnosis safe. Specifically it verifies that:
+Verifies a signature created by the owner of a PRED Gnosis safe. Specifically it verifies that:
 
 - ECDSA signature is valid 
 - PSafe is owned by the signer
