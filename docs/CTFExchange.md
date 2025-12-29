@@ -13,7 +13,7 @@ Parameters:
 ```java
 address _collateral // ERC20 collateral asset (USDC)
 address _ctf //  ERC1155 outcome tokens contract (gnosis conditional tokens framework)
-address _proxyFactory // Polymarket proxy factory
+address _proxyFactory // PRED proxy factory
 address _safeFactory // Gnosis safe factory contract 
 address _feeReceiver // account to accumulate feed to 
 ```
@@ -105,7 +105,7 @@ Requirements:
 
 ## `setProxyFactory`
 
-Sets `proxyFactory` to new Polymarket proxy wallet factory address. 
+Sets `proxyFactory` to new PRED proxy wallet factory address. 
 
 Parameters:
 

@@ -1,6 +1,6 @@
 # ProxyFactoryHelper
 
-`PolyFactoryHelper` manages referenced proxy wallet factory addresses and provides wrappers around functions contained in both `PolySafeLib` and `PolyProxyLib` which calculate wallet addresses given the "owning" or "signing" EOA addresses of the proxy wallets. The `CTFExchange` supports two signature types related to contract wallets. Users of Polymarket's interface trade from contract wallets. Originally, these wallets were a custom implementation, but later, Gnosis safes were used. In order to maintain backwards compatibility, both types are supported by the `CTFExchange`. In both cases, the EOA that deploys/creates the proxy wallet is the approved "owner" of that wallet. This means that they are able to sign/execute transaction on the behalf of the contract. User's funds live in these proxy wallets, thus in order to support off-chain order signing (EOAs), the `CTFExchange` must be able to relate a signer to a corresponding wallet address. This contract along with the supporting library functions allow exactly that. 
+`PolyFactoryHelper` manages referenced proxy wallet factory addresses and provides wrappers around functions contained in both `PolySafeLib` and `PolyProxyLib` which calculate wallet addresses given the "owning" or "signing" EOA addresses of the proxy wallets. The `CTFExchange` supports two signature types related to contract wallets. Users of PRED's interface trade from contract wallets. Originally, these wallets were a custom implementation, but later, Gnosis safes were used. In order to maintain backwards compatibility, both types are supported by the `CTFExchange`. In both cases, the EOA that deploys/creates the proxy wallet is the approved "owner" of that wallet. This means that they are able to sign/execute transaction on the behalf of the contract. User's funds live in these proxy wallets, thus in order to support off-chain order signing (EOAs), the `CTFExchange` must be able to relate a signer to a corresponding wallet address. This contract along with the supporting library functions allow exactly that. 
 
 ## `constructor`
 
@@ -9,18 +9,18 @@ Sets the `proxyFactory` and `safeFactory` state variables.
 Parameters:
 
 ```java
-address _proxyFactory // address of Polymarket proxy wallet factory
+address _proxyFactory // address of PRED proxy wallet factory
 address _safeFactory // address of gnosis safe factory
 ```
 
 ## `getProxyFactory`
 
-Getter for the Polymarket proxy factory address.
+Getter for the PRED proxy factory address.
 
 Returns:
 
 ```java
-address // address of Polymarket proxy wallet factory
+address // address of PRED proxy wallet factory
 ```
 
 ## `getSafeFactory`
@@ -40,7 +40,7 @@ Calls the `getImplementation` function on the `proxyFactory` which should return
 Returns:
 
 ```java
-address // the Polymarket Proxy factory implementation
+address // the PRED Proxy factory implementation
 ```
 
 ## `getSafeFactoryImplementation`
@@ -55,7 +55,7 @@ address // the Safe factory implementation
 
 ## `getPolyProxyWalletAddress`
 
-Uses the `PolyProxyLib`'s `computeProxyWalletAddress` function, called with the provided owner address, the stored Polymarket proxy factory implementation address and the proxy factory address to return the wallet address of the owner. 
+Uses the `PolyProxyLib`'s `computeProxyWalletAddress` function, called with the provided owner address, the stored PRED proxy factory implementation address and the proxy factory address to return the wallet address of the owner. 
 
 Parameters:
 
@@ -92,7 +92,7 @@ Internal function to set the `proxyFactory` address.
 Parameters:
 
 ```java
-address _proxyFactory // Polymarket proxy factory address
+address _proxyFactory // PRED proxy factory address
 ```
 
 Emits:
