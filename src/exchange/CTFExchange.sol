@@ -32,21 +32,11 @@ contract CTFExchange is
     Signatures,
     Trading
 {
-    /// @notice Emitted when the fee ratio is changed
-    /// @param oldFeeRatio The previous fee ratio
-    /// @param newFeeRatio The new fee ratio
-    event FeeRatioChanged(uint256 oldFeeRatio, uint256 newFeeRatio);
-
-    constructor(address _collateral, address _ctf, address _proxyFactory, address _safeFactory)
+    constructor(address _collateral, address _ctf, address _proxyFactory, address _safeFactory, address _feeReceiver)
         Assets(_collateral, _ctf)
         Signatures(_proxyFactory, _safeFactory)
+        Fees(_feeReceiver)
     { }
-
-    function setFeeRatio(uint256 _feeRatio) external onlyAdmin {
-        uint256 oldFeeRatio = FEE_RATIO;
-        FEE_RATIO = _feeRatio;
-        emit FeeRatioChanged(oldFeeRatio, _feeRatio);
-    }
 
     /*//////////////////////////////////////////////////////////////
                         PAUSE
@@ -66,47 +56,58 @@ contract CTFExchange is
                         TRADING
     //////////////////////////////////////////////////////////////*/
 
-    /// @notice Fills an order
-    /// @param order        - The order to be filled
-    /// @param fillAmount   - The amount to be filled, always in terms of the maker amount
-    function fillOrder(OrderIntent memory order, uint256 fillAmount) external nonReentrant onlyOperator notPaused {
-        _fillOrder(order, fillAmount, msg.sender);
-    }
-
-    /// @notice Fills a set of orders
-    /// @param orders       - The order to be filled
-    /// @param fillAmounts  - The amounts to be filled, always in terms of the maker amount
-    function fillOrders(OrderIntent[] memory orders, uint256[] memory fillAmounts)
-        external
-        nonReentrant
-        onlyOperator
-        notPaused
-    {
-        _fillOrders(orders, fillAmounts, msg.sender);
-    }
-
     /// @notice Matches a taker order against a list of maker orders
     /// @param takerOrder       - The active order to be matched
     /// @param makerOrders      - The array of maker orders to be matched against the active order
     /// @param takerFillAmount  - The amount to fill on the taker order, always in terms of the maker amount
     /// @param makerFillAmounts - The array of amounts to fill on the maker orders, always in terms of the maker amount
+    /// @param takerFeeAmount   - The fee charged to the taker order, in collateral
+    /// @param makerFeeAmounts  - The fees charged to the maker orders, in collateral
     function matchOrders(
         OrderIntent memory takerOrder,
         OrderIntent[] memory makerOrders,
         uint256 takerFillAmount,
-        uint256[] memory makerFillAmounts
+        uint256[] memory makerFillAmounts,
+        uint256 takerFeeAmount,
+        uint256[] memory makerFeeAmounts
     ) external nonReentrant onlyOperator notPaused {
-        _matchOrders(takerOrder, makerOrders, takerFillAmount, makerFillAmounts);
+        _matchOrders(takerOrder, makerOrders, takerFillAmount, makerFillAmounts, takerFeeAmount, makerFeeAmounts);
     }
 
-    function performOrderChecks(OrderIntent memory orderIntent, uint256 makingAmount) external onlyOperator notPaused returns (uint256, bytes32) {
-        (uint256 takingAmount, bytes32 orderHash) = _performOrderChecks(orderIntent, makingAmount);
+    /// @notice Validates an order and records its fill, for operators that settle orders themselves
+    /// @param orderIntent  - The order being filled
+    /// @param makingAmount - The amount to fill, always in terms of the maker amount
+    /// @param fee          - The fee charged to the order, in collateral; validated against the max fee rate
+    /// (BUY: on the collateral paid; SELL: on the proceeds). Pass 0 for a taker whose fee is validated after settlement.
+    function performOrderChecks(OrderIntent memory orderIntent, uint256 makingAmount, uint256 fee)
+        external
+        onlyOperator
+        notPaused
+        returns (uint256, bytes32)
+    {
+        (uint256 takingAmount, bytes32 orderHash) = _performOrderChecks(orderIntent, makingAmount, fee);
         return (takingAmount, orderHash);
     }
 
     function updateOrderStatus(OrderIntent memory orderIntent, uint256 makingAmount) external onlyOperator notPaused {
         bytes32 orderHash = hashOrder(orderIntent.order);
         _updateOrderStatus(orderHash, orderIntent, makingAmount);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                        FEES
+    //////////////////////////////////////////////////////////////*/
+
+    /// @notice Sets the address that receives every fee
+    /// @param receiver - The new fee receiver, never the zero address
+    function setFeeReceiver(address receiver) external onlyAdmin {
+        _setFeeReceiver(receiver);
+    }
+
+    /// @notice Sets the maximum fee rate for trades
+    /// @param rate - The new max fee rate in basis points, below 10_000; 0 disables the cap
+    function setMaxFeeRate(uint256 rate) external onlyAdmin {
+        _setMaxFeeRate(rate);
     }
 
     /*//////////////////////////////////////////////////////////////

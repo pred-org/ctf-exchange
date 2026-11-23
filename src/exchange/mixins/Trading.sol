@@ -19,9 +19,6 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     /// @notice Mapping of orders to their current status
     mapping(bytes32 => OrderStatus) public orderStatus;
 
-    uint256 public constant BPS_DIVISOR = 10_000;
-    uint256 public FEE_RATIO = 3333;
-
     /// @notice Gets the status of an order
     /// @param orderHash    - The hash of the order
     function getOrderStatus(bytes32 orderHash) public view returns (OrderStatus memory) {
@@ -73,9 +70,6 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         // Validate signature
         validateOrderSignature(orderHash, order.order);
 
-        // Validate fee
-        if (order.order.feeRateBps > getMaxFeeRate()) revert FeeTooHigh();
-
         // Validate the token to be traded
         validateTokenId(order.tokenId);
 
@@ -86,151 +80,201 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         if (!isValidNonce(order.order.maker, order.order.nonce)) revert InvalidNonce();
     }
 
-    /// @notice Fills an order against the caller
-    /// @param order        - The order to be filled
-    /// @param fillAmount   - The amount to be filled, always in terms of the maker amount
-    /// @param to           - The address to receive assets from filling the order
-    function _fillOrder(OrderIntent memory order, uint256 fillAmount, address to) internal {
-        uint256 making = fillAmount;
-        (uint256 taking, bytes32 orderHash) = _performOrderChecks(order, making);
-
-        uint256 fee = CalculatorHelper.calculateFee(
-            order.order.feeRateBps, order.side == Side.BUY ? taking : making, order.makerAmount, order.takerAmount, order.side, FEE_RATIO
-        );
-
-        (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(order);
-
-        // Transfer order proceeds minus fees from msg.sender to order maker
-        _transfer(msg.sender, order.order.maker, takerAssetId, taking - fee);
-
-        // Transfer makingAmount from order maker to `to`
-        _transfer(order.order.maker, to, makerAssetId, making);
-
-        // NOTE: Fees are "collected" by the Operator implicitly,
-        // since the fee is deducted from the assets paid by the Operator
-
-        emit OrderFilled(orderHash, order.order.maker, msg.sender, makerAssetId, takerAssetId, making, taking, fee);
-    }
-
-    /// @notice Fills a set of orders against the caller
-    /// @param orders       - The order to be filled
-    /// @param fillAmounts  - The amounts to be filled, always in terms of the maker amount
-    /// @param to           - The address to receive assets from filling the order
-    function _fillOrders(OrderIntent[] memory orders, uint256[] memory fillAmounts, address to) internal {
-        uint256 length = orders.length;
-        uint256 i = 0;
-        for (; i < length;) {
-            _fillOrder(orders[i], fillAmounts[i], to);
-            unchecked {
-                ++i;
-            }
-        }
-    }
-
     /// @notice Matches orders against each other
     /// Matches a taker order against a list of maker orders
     /// @param takerOrder       - The active order to be matched
     /// @param makerOrders      - The array of passive orders to be matched against the active order
     /// @param takerFillAmount  - The amount to fill on the taker order, in terms of the maker amount
     /// @param makerFillAmounts - The array of amounts to fill on the maker orders, in terms of the maker amount
+    /// @param takerFeeAmount   - The fee charged to the taker order, in collateral
+    /// @param makerFeeAmounts  - The fees charged to the maker orders, in collateral
     function _matchOrders(
         OrderIntent memory takerOrder,
         OrderIntent[] memory makerOrders,
         uint256 takerFillAmount,
-        uint256[] memory makerFillAmounts
+        uint256[] memory makerFillAmounts,
+        uint256 takerFeeAmount,
+        uint256[] memory makerFeeAmounts
     ) internal {
-        uint256 making = takerFillAmount;
+        if (makerOrders.length == 0) revert NoMakerOrders();
+        if (makerOrders.length != makerFillAmounts.length || makerOrders.length != makerFeeAmounts.length) {
+            revert MismatchedArrayLengths();
+        }
 
-        (uint256 taking, bytes32 orderHash) = _performOrderChecks(takerOrder, making);
+        // The taker fee is validated after the makers settle, on the collateral actually spent or received
+        (uint256 taking, bytes32 orderHash) = _performOrderChecks(takerOrder, takerFillAmount, 0);
         (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(takerOrder);
 
-        // Transfer takerOrder making amount from taker order to the Exchange
-        _transfer(takerOrder.order.maker, address(this), makerAssetId, making);
-
-        // Fill the maker orders
-        _fillMakerOrders(takerOrder, makerOrders, makerFillAmounts);
-
-        taking = _updateTakingWithSurplus(taking, takerAssetId);
-        uint256 fee = CalculatorHelper.calculateFee(
-            takerOrder.order.feeRateBps, takerOrder.side == Side.BUY ? taking : making, making, taking, takerOrder.side, BPS_DIVISOR
+        // Transfer takerOrder making amount from taker order to the Exchange; a BUY taker also brings its fee
+        _transfer(
+            takerOrder.order.maker,
+            address(this),
+            makerAssetId,
+            takerOrder.side == Side.BUY ? takerFillAmount + takerFeeAmount : takerFillAmount
         );
 
-        // Execute transfers
+        {
+            // Fill the maker orders; each maker fee is charged as that maker settles
+            uint256 cashValue =
+                _fillMakerOrders(takerOrder, makerOrders, makerFillAmounts, makerFeeAmounts, takerFillAmount);
 
-        // Transfer order proceeds post fees from the Exchange to the taker order maker
-        _transfer(address(this), takerOrder.order.maker, takerAssetId, taking - fee);
+            // Charge the taker fee and transfer the order proceeds to the taker order maker.
+            // The fee is capped on the collateral actually spent (BUY) or actually received (SELL).
+            taking = _settleTakerOrder(takerOrder, taking, takerFeeAmount, cashValue);
+        }
 
-        // Charge the fee to taker order maker, explicitly transferring the fee from the Exchange to the Operator
-        _chargeFee(address(this), msg.sender, takerAssetId, fee);
-
-        // Refund any leftover tokens pulled from the taker to the taker order
-        uint256 refund = _getBalance(makerAssetId);
-        if (refund > 0) _transfer(address(this), takerOrder.order.maker, makerAssetId, refund);
+        {
+            // Refund any leftover tokens pulled from the taker to the taker order
+            uint256 refund = _getBalance(makerAssetId);
+            if (refund > 0) _transfer(address(this), takerOrder.order.maker, makerAssetId, refund);
+        }
 
         emit OrderFilled(
-            orderHash, takerOrder.order.maker, address(this), makerAssetId, takerAssetId, making, taking, fee
+            orderHash,
+            takerOrder.order.maker,
+            address(this),
+            makerAssetId,
+            takerAssetId,
+            takerFillAmount,
+            taking,
+            takerFeeAmount
         );
 
-        emit OrdersMatched(orderHash, takerOrder.order.maker, makerAssetId, takerAssetId, making, taking);
-
-        
+        emit OrdersMatched(orderHash, takerOrder.order.maker, makerAssetId, takerAssetId, takerFillAmount, taking);
     }
 
-    function _fillMakerOrders(OrderIntent memory takerOrder, OrderIntent[] memory makerOrders, uint256[] memory makerFillAmounts)
+    /// @notice Charges the taker fee and transfers the order proceeds to the taker order maker
+    /// @param takerOrder       - The taker order
+    /// @param minTaking        - The minimum taking amount implied by the taker order's price
+    /// @param fee              - The taker fee, in collateral
+    /// @param cashValue        - Collateral actually spent (BUY) or actually received (SELL) by the taker
+    /// @return taking          - The taker's taking amount, including any surplus
+    function _settleTakerOrder(OrderIntent memory takerOrder, uint256 minTaking, uint256 fee, uint256 cashValue)
         internal
+        returns (uint256 taking)
     {
+        (, uint256 takerAssetId) = _deriveAssetIds(takerOrder);
+        taking = _updateTakingWithSurplus(minTaking, takerAssetId);
+
+        if (takerOrder.side == Side.BUY) {
+            // BUY: the fee was pulled with the fill; it is paid out before the refund
+            validateFee(fee, cashValue);
+            _chargeFee(address(this), fee);
+
+            // Every share bought goes to the taker
+            _transfer(address(this), takerOrder.order.maker, takerAssetId, taking);
+        } else {
+            // SELL: fee deducted from the collateral actually received
+            if (fee > cashValue) revert FeeExceedsProceeds();
+            validateFee(fee, cashValue);
+
+            _transfer(address(this), takerOrder.order.maker, takerAssetId, taking - fee);
+            _chargeFee(address(this), fee);
+        }
+    }
+
+    /// @notice Fills the maker orders and measures the taker's side of them
+    /// @param takerFillAmount  - The taker's making amount; the makers can never consume more
+    /// @return cashValue       - Collateral the taker actually spends (BUY) or actually receives (SELL)
+    function _fillMakerOrders(
+        OrderIntent memory takerOrder,
+        OrderIntent[] memory makerOrders,
+        uint256[] memory makerFillAmounts,
+        uint256[] memory makerFeeAmounts,
+        uint256 takerFillAmount
+    ) internal returns (uint256 cashValue) {
+        uint256 takerUsed;
+        uint256 takerReceived;
         uint256 length = makerOrders.length;
         uint256 i = 0;
         for (; i < length;) {
-            _fillMakerOrder(takerOrder, makerOrders[i], makerFillAmounts[i]);
+            (uint256 used, uint256 received) =
+                _fillMakerOrder(takerOrder, makerOrders[i], makerFillAmounts[i], makerFeeAmounts[i]);
+            takerUsed += used;
+            takerReceived += received;
             unchecked {
                 ++i;
             }
         }
+
+        // The makers can only consume what the taker brought, never a balance already held by the Exchange
+        if (takerUsed > takerFillAmount) revert AssetAccountingMismatch();
+
+        // BUY: collateral spent = making minus the calculated refund. SELL: collateral actually received.
+        cashValue = takerOrder.side == Side.BUY ? takerUsed : takerReceived;
     }
 
     /// @notice Fills a Maker order
     /// @param takerOrder   - The taker order
     /// @param makerOrder   - The maker order
     /// @param fillAmount   - The fill amount
-    function _fillMakerOrder(OrderIntent memory takerOrder, OrderIntent memory makerOrder, uint256 fillAmount) internal {
+    /// @param fee          - The maker fee, in collateral
+    /// @return takerUsed       - Amount of the taker's making asset this fill consumes
+    /// @return takerReceived   - Amount of the taker's taking asset this fill produces
+    function _fillMakerOrder(
+        OrderIntent memory takerOrder,
+        OrderIntent memory makerOrder,
+        uint256 fillAmount,
+        uint256 fee
+    ) internal returns (uint256, uint256) {
         MatchType matchType = _deriveMatchType(takerOrder, makerOrder);
 
         // Ensure taker order and maker order match
         _validateTakerAndMaker(takerOrder, makerOrder, matchType);
 
-        uint256 making = fillAmount;
-        (uint256 taking, bytes32 orderHash) = _performOrderChecks(makerOrder, making);
-        uint256 fee = CalculatorHelper.calculateFee(
-            makerOrder.order.feeRateBps,
-            makerOrder.side == Side.BUY ? taking : making,
-            makerOrder.makerAmount,
-            makerOrder.takerAmount,
-            makerOrder.side,
-            FEE_RATIO
-        );
+        (uint256 taking, bytes32 orderHash) = _performOrderChecks(makerOrder, fillAmount, fee);
+
         (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(makerOrder);
 
-        _fillFacingExchange(making, taking, makerOrder.order.maker, makerAssetId, takerAssetId, matchType, fee);
+        _fillFacingExchange(fillAmount, taking, makerOrder.order.maker, makerAssetId, takerAssetId, matchType, fee);
 
         emit OrderFilled(
-            orderHash, makerOrder.order.maker, takerOrder.order.maker, makerAssetId, takerAssetId, making, taking, fee
+            orderHash,
+            makerOrder.order.maker,
+            takerOrder.order.maker,
+            makerAssetId,
+            takerAssetId,
+            fillAmount,
+            taking,
+            fee
         );
+
+        return _takerLeg(matchType, fillAmount, taking);
+    }
+
+    /// @notice What one maker fill consumes from, and produces for, the taker
+    /// COMPLEMENTARY: the maker's taking comes from the taker, the maker's making goes to the taker
+    /// MINT (both BUY): the taker funds taking - making collateral and receives taking shares
+    /// MERGE (both SELL): the taker supplies making shares and receives making - taking collateral
+    function _takerLeg(MatchType matchType, uint256 making, uint256 taking)
+        internal
+        pure
+        returns (uint256 takerUsed, uint256 takerReceived)
+    {
+        if (matchType == MatchType.COMPLEMENTARY) return (taking, making);
+        if (matchType == MatchType.MINT) return (taking - making, taking);
+        return (making, making - taking);
     }
 
     /// @notice Performs common order computations and validation
     /// 1) Validates the order taker
-    /// 2) Computes the order hash
-    /// 3) Validates the order
-    /// 4) Computes taking amount
-    /// 5) Updates the order status in storage
+    /// 2) Rejects zero fills and zero order amounts
+    /// 3) Computes the order hash
+    /// 4) Validates the order
+    /// 5) Computes taking amount and validates the fee against the max fee rate
+    /// 6) Updates the order status in storage
     /// @param orderIntent    - The order intent being prepared
     /// @param making   - The amount of the order being filled, in terms of maker amount
-    function _performOrderChecks(OrderIntent memory orderIntent, uint256 making)
+    /// @param fee      - The fee charged to the order by the operator, in collateral
+    function _performOrderChecks(OrderIntent memory orderIntent, uint256 making, uint256 fee)
         internal
         returns (uint256 takingAmount, bytes32 orderHash)
     {
         _validateTaker(orderIntent.order.taker);
+
+        // A zero fill consumes nothing, so it must never be settled or carry a fee
+        if (orderIntent.makerAmount == 0 || making == 0) revert ZeroMakerAmount();
+        if (orderIntent.takerAmount == 0) revert ZeroTakerAmount();
 
         orderHash = hashOrder(orderIntent.order);
 
@@ -240,13 +284,27 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         // Calculate taking amount
         _validatePrice(orderIntent);
 
-        takingAmount = CalculatorHelper.calculateTakingAmount(making, orderIntent.makerAmount, orderIntent.takerAmount);
+        takingAmount = _calculateTakingAndValidateFee(orderIntent, making, fee);
 
         uint256 remainingAmount = making;
         if (orderIntent.side == Side.BUY) remainingAmount = takingAmount;
 
         // Update the order status in storage
         _updateOrderStatus(orderHash, orderIntent, remainingAmount);
+    }
+
+    function _calculateTakingAndValidateFee(OrderIntent memory orderIntent, uint256 making, uint256 fee)
+        internal
+        view
+        returns (uint256 takingAmount)
+    {
+        takingAmount = CalculatorHelper.calculateTakingAmount(making, orderIntent.makerAmount, orderIntent.takerAmount);
+
+        // Validate fee against max fee rate (reads storage only when fee is non-zero)
+        if (fee != 0) {
+            uint256 cashValue = orderIntent.side == Side.BUY ? making : takingAmount;
+            _validateFeeWithMaxFeeRate(fee, cashValue, getMaxFeeRate());
+        }
     }
 
     function _validatePrice(OrderIntent memory orderIntent) internal view {
@@ -298,7 +356,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     /// @param makerAssetId - The Token Id of the Asset to be sold
     /// @param takerAssetId - The Token Id of the Asset to be received
     /// @param matchType    - The match type
-    /// @param fee          - The fee charged to the Order maker
+    /// @param fee          - The fee charged to the Order maker, in collateral
     function _fillFacingExchange(
         uint256 makingAmount,
         uint256 takingAmount,
@@ -308,8 +366,15 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         MatchType matchType,
         uint256 fee
     ) internal {
-        // Transfer makingAmount tokens from order maker to Exchange
-        _transfer(maker, address(this), makerAssetId, makingAmount);
+        if (makerAssetId == 0) {
+            // BUY: the maker pays its fee on top of the collateral it spends.
+            // The fee is paid out before the match call, so it never funds a mint or a refund.
+            _transfer(maker, address(this), makerAssetId, makingAmount + fee);
+            _chargeFee(address(this), fee);
+        } else {
+            // Transfer makingAmount tokens from order maker to Exchange
+            _transfer(maker, address(this), makerAssetId, makingAmount);
+        }
 
         // Executes a match call based on match type
         _executeMatchCall(makingAmount, takingAmount, makerAssetId, takerAssetId, matchType);
@@ -317,11 +382,15 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         // Ensure match action generated enough tokens to fill the order
         if (_getBalance(takerAssetId) < takingAmount) revert TooLittleTokensReceived();
 
-        // Transfer order proceeds minus fees from the Exchange to the order maker
-        _transfer(address(this), maker, takerAssetId, takingAmount - fee);
-
-        // Transfer fees from Exchange to the Operator
-        _chargeFee(address(this), msg.sender, takerAssetId, fee);
+        if (takerAssetId == 0) {
+            // SELL: fee deducted from the collateral proceeds
+            if (fee > takingAmount) revert FeeExceedsProceeds();
+            _transfer(address(this), maker, takerAssetId, takingAmount - fee);
+            _chargeFee(address(this), fee);
+        } else {
+            // BUY: the maker receives every share it bought
+            _transfer(address(this), maker, takerAssetId, takingAmount);
+        }
     }
 
     function _deriveMatchType(OrderIntent memory takerOrder, OrderIntent memory makerOrder) internal pure returns (MatchType) {
@@ -388,12 +457,16 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         if (taker != address(0) && taker != msg.sender) revert NotTaker();
     }
 
-    function _chargeFee(address payer, address receiver, uint256 tokenId, uint256 fee) internal {
-        // Charge fee to the payer if any
+    function _chargeFee(address payer, uint256 fee) internal {
         if (fee > 0) {
-            _transfer(payer, receiver, tokenId, fee);
-            emit FeeCharged(receiver, tokenId, fee);
+            address receiver = getFeeReceiver();
+            _transfer(payer, receiver, 0, fee);
+            _emitFeeCharged(receiver, fee);
         }
+    }
+
+    function _emitFeeCharged(address receiver, uint256 amount) internal {
+        emit FeeCharged(receiver, amount);
     }
 
     function _updateOrderStatus(bytes32 orderHash, OrderIntent memory order, uint256 remainingAmount)

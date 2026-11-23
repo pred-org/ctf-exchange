@@ -2,7 +2,7 @@
 pragma solidity <0.9.0;
 
 bytes32 constant ORDER_TYPEHASH = keccak256(
-    "Order(uint256 salt,address maker,address signer,address taker,uint256 price,uint256 quantity,uint256 expiration,uint256 nonce,bytes32 questionId,uint256 feeRateBps,uint8 intent,uint8 signatureType)"
+    "Order(uint256 salt,address maker,address signer,address taker,uint256 price,uint256 quantity,uint256 expiration,uint256 nonce,bytes32 questionId,uint8 intent,uint8 signatureType)"
 );
 
 struct OrderIntent {
@@ -38,8 +38,6 @@ struct Order {
     bytes32 questionId;
     /// @notice The intent of the order: LONG or SHORT
     Intent intent;
-    /// @notice Fee rate, in basis points, charged to the order maker, charged on proceeds
-    uint256 feeRateBps;
     /// @notice Signature type used by the Order: EOA, POLY_PROXY or POLY_GNOSIS_SAFE
     SignatureType signatureType;
     /// @notice The order signature

@@ -14,13 +14,18 @@ contract ExchangeDeployment is Script {
     /// @param ctf          - The CTF address
     /// @param proxyFactory - The Polymarket proxy factory address
     /// @param safeFactory  - The Polymarket Gnosis Safe factory address
-    function deployExchange(address admin, address collateral, address ctf, address proxyFactory, address safeFactory)
-        public
-        returns (address exchange)
-    {
+    /// @param feeReceiver  - The address that receives every fee (a multisig), never the zero address
+    function deployExchange(
+        address admin,
+        address collateral,
+        address ctf,
+        address proxyFactory,
+        address safeFactory,
+        address feeReceiver
+    ) public returns (address exchange) {
         vm.startBroadcast();
 
-        CTFExchange exch = new CTFExchange(collateral, ctf, proxyFactory, safeFactory);
+        CTFExchange exch = new CTFExchange(collateral, ctf, proxyFactory, safeFactory, feeReceiver);
 
         // Grant Auth privileges to the Admin address
         exch.addAdmin(admin);

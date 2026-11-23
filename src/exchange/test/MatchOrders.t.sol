@@ -54,7 +54,7 @@ contract MatchOrdersTest is BaseExchangeTest {
         emit OrdersMatched(exchange.hashOrder(buy.order), bob, 0, yes, 60_000_000, 120_000_000);
 
         vm.prank(admin);
-        exchange.matchOrders(buy, makerOrders, 60_000_000, fillAmounts);
+        _match(buy, makerOrders, 60_000_000, fillAmounts);
 
         // Ensure balances have been updated post match
         assertCollateralBalance(carla, 60_000_000);
@@ -88,7 +88,7 @@ contract MatchOrdersTest is BaseExchangeTest {
         checkpointCTF(carla, no);
 
         vm.prank(admin);
-        exchange.matchOrders(buy, makerOrders, takerOrderFillAmount, fillAmounts);
+        _match(buy, makerOrders, takerOrderFillAmount, fillAmounts);
 
         // Ensure balances have been updated post match
         assertCTFBalance(bob, yes, 90_000_000);
@@ -139,7 +139,7 @@ contract MatchOrdersTest is BaseExchangeTest {
         checkpointCollateral(carla);
 
         vm.prank(admin);
-        exchange.matchOrders(yesSell, makerOrders, takerOrderFillAmount, fillAmounts);
+        _match(yesSell, makerOrders, takerOrderFillAmount, fillAmounts);
 
         // Ensure balances have been updated post match
         assertCollateralBalance(bob, 60_000_000);
@@ -166,21 +166,16 @@ contract MatchOrdersTest is BaseExchangeTest {
         assertFalse(exchange.getOrderStatus(exchange.hashOrder(yesBuy.order)).isFilledOrCancelled);
     }
 
-    function testMatchTypeComplementaryFuzz(uint128 fillAmount, uint16 takerFeeRateBps, uint16 makerFeeRateBps)
-        public
-    {
+    function testMatchTypeComplementaryFuzz(uint128 fillAmount) public {
         uint256 makerAmount = 50_000_000;
         uint256 takerAmount = 100_000_000;
 
-        vm.assume(
-            fillAmount <= makerAmount && takerFeeRateBps < exchange.getMaxFeeRate()
-                && makerFeeRateBps < exchange.getMaxFeeRate()
-        );
+        vm.assume(fillAmount > 0 && fillAmount <= makerAmount);
 
         // Init a match with a yes buy against a yes sell
-        OrderIntent memory buy = _createAndSignOrderWithFee(bobPK, yes, makerAmount, takerAmount, takerFeeRateBps, Side.BUY, questionID, Intent.LONG);
+        OrderIntent memory buy = _createAndSignOrder(bobPK, yes, makerAmount, takerAmount, Side.BUY, questionID, Intent.LONG);
         OrderIntent memory sell =
-            _createAndSignOrderWithFee(carlaPK, yes, takerAmount, makerAmount, makerFeeRateBps, Side.SELL, questionID, Intent.SHORT);
+            _createAndSignOrder(carlaPK, yes, takerAmount, makerAmount, Side.SELL, questionID, Intent.SHORT);
 
         OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = sell;
@@ -192,42 +187,26 @@ contract MatchOrdersTest is BaseExchangeTest {
         checkpointCollateral(carla);
         checkpointCTF(bob, yes);
 
-        uint256 makerFee = calculateFee(makerFeeRateBps, makerFillAmount, sell.makerAmount, sell.takerAmount, sell.side, exchange.FEE_RATIO());
-        if (makerFee > 0) {
-            vm.expectEmit(true, true, true, false);
-            emit FeeCharged(admin, 0, makerFee);
-        }
-
-        uint256 takerFee = calculateFee(takerFeeRateBps, fillAmount, fillAmount, makerFillAmount, buy.side, exchange.BPS_DIVISOR());
-        if (takerFee > 0) {
-            // TakerFee could be >= expected taker fee due to surplus
-            vm.expectEmit(true, true, false, false);
-            emit FeeCharged(admin, buy.tokenId, takerFee);
-        }
-
         vm.prank(admin);
-        exchange.matchOrders(buy, makerOrders, fillAmount, fillAmounts);
+        _match(buy, makerOrders, fillAmount, fillAmounts);
 
         // Ensure balances have been updated post match
-        assertCollateralBalance(carla, fillAmount - makerFee);
+        assertCollateralBalance(carla, fillAmount);
         assertGe(getCTFBalance(bob, yes), makerFillAmount);
     }
 
-    function testMatchTypeMintFuzz(uint128 fillAmount, uint16 takerFeeRateBps, uint16 makerFeeRateBps) public {
+    function testMatchTypeMintFuzz(uint128 fillAmount) public {
         uint256 makerAmount = 50_000_000;
         uint256 takerAmount = 100_000_000;
 
-        vm.assume(
-            fillAmount <= makerAmount && takerFeeRateBps < exchange.getMaxFeeRate()
-                && makerFeeRateBps < exchange.getMaxFeeRate()
-        );
+        vm.assume(fillAmount > 0 && fillAmount <= makerAmount);
 
         // Init a match with a YES buy against a NO buy
         OrderIntent memory yesBuy =
-            _createAndSignOrderWithFee(bobPK, yes, makerAmount, takerAmount, takerFeeRateBps, Side.BUY, questionID, Intent.LONG);
+            _createAndSignOrder(bobPK, yes, makerAmount, takerAmount, Side.BUY, questionID, Intent.LONG);
 
         OrderIntent memory noBuy =
-            _createAndSignOrderWithFee(carlaPK, no, makerAmount, takerAmount, makerFeeRateBps, Side.BUY, questionID, Intent.SHORT);
+            _createAndSignOrder(carlaPK, no, makerAmount, takerAmount, Side.BUY, questionID, Intent.SHORT);
 
         OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = noBuy;
@@ -237,44 +216,29 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         uint256 taking = _getTakingAmount(fillAmount, makerAmount, takerAmount);
 
-        uint256 makerFee = calculateFee(makerFeeRateBps, taking, noBuy.makerAmount, noBuy.takerAmount, noBuy.side, exchange.FEE_RATIO());
-        if (makerFee > 0) {
-            vm.expectEmit(true, true, true, false);
-            emit FeeCharged(admin, yes, makerFee);
-        }
-
-        uint256 takerFee = calculateFee(takerFeeRateBps, taking, fillAmount, taking, yesBuy.side, exchange.BPS_DIVISOR());
-        if (takerFee > 0) {
-            vm.expectEmit(true, true, true, false);
-            emit FeeCharged(admin, no, takerFee);
-        }
-
         checkpointCTF(carla, no);
         checkpointCTF(bob, yes);
 
         vm.prank(admin);
-        exchange.matchOrders(yesBuy, makerOrders, fillAmount, fillAmounts);
+        _match(yesBuy, makerOrders, fillAmount, fillAmounts);
 
         // Ensure balances have been updated post match
-        assertCTFBalance(carla, no, taking - makerFee);
-        assertCTFBalance(bob, yes, taking - takerFee);
+        assertCTFBalance(carla, no, taking);
+        assertCTFBalance(bob, yes, taking);
     }
 
-    function testMatchTypeMergeFuzz(uint128 fillAmount, uint16 takerFeeRateBps, uint16 makerFeeRateBps) public {
+    function testMatchTypeMergeFuzz(uint128 fillAmount) public {
         uint256 makerAmount = 100_000_000;
         uint256 takerAmount = 50_000_000;
 
-        vm.assume(
-            fillAmount <= makerAmount && takerFeeRateBps < exchange.getMaxFeeRate()
-                && makerFeeRateBps < exchange.getMaxFeeRate()
-        );
+        vm.assume(fillAmount > 0 && fillAmount <= makerAmount);
 
         // Init a match with a YES sell against a NO sell
         OrderIntent memory yesSell =
-            _createAndSignOrderWithFee(bobPK, yes, makerAmount, takerAmount, takerFeeRateBps, Side.SELL, questionID, Intent.SHORT);
+            _createAndSignOrder(bobPK, yes, makerAmount, takerAmount, Side.SELL, questionID, Intent.SHORT);
 
         OrderIntent memory noSell =
-            _createAndSignOrderWithFee(carlaPK, no, makerAmount, takerAmount, makerFeeRateBps, Side.SELL, questionID, Intent.LONG);
+            _createAndSignOrder(carlaPK, no, makerAmount, takerAmount, Side.SELL, questionID, Intent.LONG);
 
         OrderIntent[] memory makerOrders = new OrderIntent[](1);
         makerOrders[0] = noSell;
@@ -283,29 +247,15 @@ contract MatchOrdersTest is BaseExchangeTest {
         fillAmounts[0] = fillAmount;
         uint256 taking = _getTakingAmount(fillAmount, makerAmount, takerAmount);
 
-        uint256 makerFee =
-            calculateFee(makerFeeRateBps, fillAmount, noSell.makerAmount, noSell.takerAmount, noSell.side, exchange.FEE_RATIO());
-        if (makerFee > 0) {
-            vm.expectEmit(true, true, true, true);
-            emit FeeCharged(admin, 0, makerFee);
-        }
-
-        uint256 takerFee = calculateFee(takerFeeRateBps, fillAmount, fillAmount, taking, yesSell.side, exchange.BPS_DIVISOR());
-        if (takerFee > 0) {
-            // TakerFee could be >= expected taker fee due to surplus
-            vm.expectEmit(true, true, true, false);
-            emit FeeCharged(admin, 0, takerFee);
-        }
-
         checkpointCollateral(carla);
         checkpointCollateral(bob);
 
         vm.prank(admin);
-        exchange.matchOrders(yesSell, makerOrders, fillAmount, fillAmounts);
+        _match(yesSell, makerOrders, fillAmount, fillAmounts);
 
         // Ensure balances have been updated post match
-        assertCollateralBalance(carla, taking - makerFee);
-        assertGe(usdc.balanceOf(bob), taking - takerFee);
+        assertCollateralBalance(carla, taking);
+        assertGe(usdc.balanceOf(bob), taking);
     }
 
     function testTakerRefund() public {
@@ -331,242 +281,8 @@ contract MatchOrdersTest is BaseExchangeTest {
         emit Transfer(address(exchange), bob, expectedRefund);
 
         vm.prank(admin);
-        exchange.matchOrders(buy, makerOrders, takerFillAmount, fillAmounts);
+        _match(buy, makerOrders, takerFillAmount, fillAmounts);
     }
-
-    function testWithFees() public {
-        vm.startPrank(admin);
-
-        // Init a yes BUY taker order at 50c with a 10% taker fee
-        uint256 takerFeeRate = 1000;
-        OrderIntent memory buy = _createAndSignOrderWithFee(
-            bobPK,
-            yes,
-            50_000_000,
-            100_000_000,
-            takerFeeRate, // Taker fee of 10%
-            Side.BUY,
-            questionID,
-            Intent.LONG
-        );
-
-        // Init a yes SELL order at 50c with a 1% maker fee
-        uint256 makerFeeRate = 100;
-        OrderIntent memory sell = _createAndSignOrderWithFee(
-            carlaPK,
-            yes,
-            100_000_000,
-            50_000_000,
-            makerFeeRate, // Maker fee of 1%
-            Side.SELL,
-            questionID,
-            Intent.SHORT
-        );
-
-        OrderIntent[] memory makerOrders = new OrderIntent[](1);
-        makerOrders[0] = sell;
-        uint256[] memory fillAmounts = new uint256[](1);
-        fillAmounts[0] = 50_000_000;
-
-        uint256 takerFillAmount = 25_000_000;
-        uint256 expectedTakerFee = calculateFee(takerFeeRate, 50_000_000, buy.makerAmount, buy.takerAmount, buy.side, exchange.BPS_DIVISOR());
-        uint256 expectedMakerFee = calculateFee(makerFeeRate, 50_000_000, sell.makerAmount, sell.takerAmount, sell.side, exchange.FEE_RATIO());
-
-        if (expectedMakerFee > 0) {
-            vm.expectEmit(true, true, true, false);
-            emit FeeCharged(admin, yes, expectedMakerFee);
-        }
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(sell.order), carla, bob, yes, 0, 50_000_000, 25_000_000, expectedMakerFee);
-
-        if (expectedMakerFee > 0) {
-            vm.expectEmit(true, true, true, false);
-            emit FeeCharged(admin, yes, expectedTakerFee);
-        }
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderFilled(
-            exchange.hashOrder(buy.order), bob, address(exchange), 0, yes, 25_000_000, 50_000_000, expectedTakerFee
-        );
-
-        // Match the orders
-        exchange.matchOrders(buy, makerOrders, takerFillAmount, fillAmounts);
-    }
-
-    function testWithFeesWithSurplus() public {
-        vm.startPrank(admin);
-
-        // Init a yes SELL taker order at 50c with a 1% taker fee
-        uint256 takerFeeRate = 100;
-        OrderIntent memory sell = _createAndSignOrderWithFee(
-            bobPK,
-            yes,
-            100_000_000,
-            50_000_000,
-            takerFeeRate, // Taker fee of 1%
-            Side.SELL,
-            questionID,
-            Intent.SHORT
-        );
-
-        // Init a yes BUY order at 60c with a 0% maker fee
-        uint256 makerFeeRate = 0;
-        OrderIntent memory buy = _createAndSignOrderWithFee(carlaPK, yes, 60_000_000, 100_000_000, makerFeeRate, Side.BUY, questionID, Intent.LONG);
-
-        OrderIntent[] memory makerOrders = new OrderIntent[](1);
-        makerOrders[0] = buy;
-
-        uint256[] memory fillAmounts = new uint256[](1);
-        fillAmounts[0] = 60_000_000;
-
-        uint256 takerFillAmount = 100_000_000;
-
-        // NOTE: the fee is calculated on the *actual* fill price, vs the price implied by the sell order
-        // thus the fee is inclusive of any surplus/price improvements generated
-        uint256 expectedTakerFee = calculateFee(takerFeeRate, takerFillAmount, 100_000_000, 60_000_000, sell.side, exchange.BPS_DIVISOR());
-        uint256 expectedMakerFee =
-            calculateFee(makerFeeRate, takerFillAmount, buy.makerAmount, buy.takerAmount, buy.side, exchange.FEE_RATIO());
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(buy.order), carla, bob, 0, yes, 60_000_000, 100_000_000, expectedMakerFee);
-
-        if (expectedTakerFee > 0) {
-            vm.expectEmit(true, true, true, true);
-            emit FeeCharged(admin, 0, expectedTakerFee);
-        }
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(sell.order), bob, address(exchange), yes, 0, 100_000_000, 60_000_000, expectedTakerFee);
-
-        vm.expectEmit(true, true, true, true);
-        emit OrdersMatched(exchange.hashOrder(sell.order), bob, yes, 0, 100_000_000, 60_000_000);
-
-        // Match the orders
-        exchange.matchOrders(sell, makerOrders, takerFillAmount, fillAmounts);
-    }
-
-    function testMintWithFees() public {
-        vm.startPrank(admin);
-
-        // Init a YES BUY taker order at 50c with a 1% taker fee
-        uint256 takerFeeRate = 100;
-        OrderIntent memory buy = _createAndSignOrderWithFee(
-            bobPK,
-            yes,
-            50_000_000,
-            100_000_000,
-            takerFeeRate, // Taker fee of 1%
-            Side.BUY,
-            questionID,
-            Intent.LONG
-        );
-
-        // Init a NO BUY order at 50c with a 0.3% maker fee
-        uint256 makerFeeRate = 30;
-        OrderIntent memory noBuy = _createAndSignOrderWithFee(
-            carlaPK,
-            no,
-            50_000_000,
-            100_000_000,
-            makerFeeRate, // Maker fee of 0.3%
-            Side.BUY,
-            questionID,
-            Intent.SHORT
-        );
-
-        OrderIntent[] memory makerOrders = new OrderIntent[](1);
-        makerOrders[0] = noBuy;
-
-        uint256[] memory fillAmounts = new uint256[](1);
-        fillAmounts[0] = 50_000_000;
-
-        uint256 takerFillAmount = 50_000_000;
-
-        uint256 expectedTakerFee = calculateFee(takerFeeRate, 100_000_000, buy.makerAmount, buy.takerAmount, buy.side, exchange.BPS_DIVISOR());
-        uint256 expectedMakerFee =
-            calculateFee(makerFeeRate, 100_000_000, noBuy.makerAmount, noBuy.takerAmount, noBuy.side, exchange.FEE_RATIO());
-
-        vm.expectEmit(true, true, true, true);
-        emit FeeCharged(admin, no, expectedMakerFee);
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(noBuy.order), carla, bob, 0, no, 50_000_000, 100_000_000, expectedMakerFee);
-
-        vm.expectEmit(true, true, true, true);
-        emit FeeCharged(admin, yes, expectedTakerFee);
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(buy.order), bob, address(exchange), 0, yes, 50_000_000, 100_000_000, expectedTakerFee);
-
-        // Match the orders
-        exchange.matchOrders(buy, makerOrders, takerFillAmount, fillAmounts);
-
-        assertCTFBalance(admin, yes, expectedTakerFee);
-        assertCTFBalance(admin, no, expectedMakerFee);
-    }
-
-    function testMergeWithFees() public {
-        vm.startPrank(admin);
-
-        // Init a YES SELL taker order at 50c with a 1% taker fee
-        uint256 takerFeeRate = 100;
-        OrderIntent memory yesSell = _createAndSignOrderWithFee(
-            bobPK,
-            yes,
-            100_000_000,
-            50_000_000,
-            takerFeeRate, // Taker fee of 1%
-            Side.SELL,
-            questionID,
-            Intent.SHORT
-        );
-
-        // Init a NO SELL order at 50c with a 0.3% maker fee
-        uint256 makerFeeRate = 30;
-        OrderIntent memory noSell = _createAndSignOrderWithFee(
-            carlaPK,
-            no,
-            100_000_000,
-            50_000_000,
-            makerFeeRate, // Maker fee of 0.3%
-            Side.SELL,
-            questionID,
-            Intent.LONG
-        );
-
-        OrderIntent[] memory makerOrders = new OrderIntent[](1);
-        makerOrders[0] = noSell;
-
-        uint256[] memory fillAmounts = new uint256[](1);
-        fillAmounts[0] = 100_000_000;
-
-        uint256 takerFillAmount = 100_000_000;
-
-        uint256 expectedTakerFee =
-            calculateFee(takerFeeRate, 100_000_000, yesSell.makerAmount, yesSell.takerAmount, yesSell.side, exchange.BPS_DIVISOR());
-        uint256 expectedMakerFee =
-            calculateFee(makerFeeRate, 100_000_000, noSell.makerAmount, noSell.takerAmount, noSell.side, exchange.FEE_RATIO());
-
-        vm.expectEmit(true, true, true, true);
-        emit FeeCharged(admin, 0, expectedMakerFee);
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(noSell.order), carla, bob, no, 0, 100_000_000, 50_000_000, expectedMakerFee);
-
-        vm.expectEmit(true, true, true, true);
-        emit FeeCharged(admin, 0, expectedTakerFee);
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderFilled(exchange.hashOrder(yesSell.order), bob, address(exchange), yes, 0, 100_000_000, 50_000_000, expectedTakerFee);
-
-        // Match the orders
-        exchange.matchOrders(yesSell, makerOrders, takerFillAmount, fillAmounts);
-    }
-
-    /*//////////////////////////////////////////////////////////////
-                               FAIL CASES
-    //////////////////////////////////////////////////////////////*/
 
     function testNotCrossingSells() public {
         // 60c YES sell
@@ -586,7 +302,7 @@ contract MatchOrdersTest is BaseExchangeTest {
         // Sells can only match if priceYesSell + priceNoSell < 1
         vm.expectRevert(NotCrossing.selector);
         vm.prank(admin);
-        exchange.matchOrders(yesSell, makerOrders, takerOrderFillAmount, fillAmounts);
+        _match(yesSell, makerOrders, takerOrderFillAmount, fillAmounts);
     }
 
     function testNotCrossingBuys() public {
@@ -607,7 +323,7 @@ contract MatchOrdersTest is BaseExchangeTest {
         // Buys can only match if priceYesBuy + priceNoBuy > 1
         vm.expectRevert(NotCrossing.selector);
         vm.prank(admin);
-        exchange.matchOrders(yesBuy, makerOrders, takerOrderFillAmount, fillAmounts);
+        _match(yesBuy, makerOrders, takerOrderFillAmount, fillAmounts);
     }
 
     function testNotCrossingBuyVsSell() public {
@@ -621,13 +337,13 @@ contract MatchOrdersTest is BaseExchangeTest {
         makerOrders[0] = sell;
 
         uint256[] memory fillAmounts = new uint256[](1);
-        fillAmounts[0] = 0;
+        fillAmounts[0] = 100_000_000;
 
-        uint256 takerOrderFillAmount = 0;
+        uint256 takerOrderFillAmount = 50_000_000;
 
         vm.expectRevert(NotCrossing.selector);
         vm.prank(admin);
-        exchange.matchOrders(buy, makerOrders, takerOrderFillAmount, fillAmounts);
+        _match(buy, makerOrders, takerOrderFillAmount, fillAmounts);
     }
 
     function testInvalidTrade() public {
@@ -645,7 +361,7 @@ contract MatchOrdersTest is BaseExchangeTest {
         // Attempt to match a yes buy with a no sell, reverts as this is invalid
         vm.expectRevert(MismatchedTokenIds.selector);
         vm.prank(admin);
-        exchange.matchOrders(buy, makerOrders, takerOrderFillAmount, fillAmounts);
+        _match(buy, makerOrders, takerOrderFillAmount, fillAmounts);
     }
 
     function testMatchNonTaker() public {
@@ -675,13 +391,13 @@ contract MatchOrdersTest is BaseExchangeTest {
         // Reverts
         vm.expectRevert(NotTaker.selector);
         vm.prank(admin);
-        exchange.matchOrders(buy, makerOrders, takerOrderFillAmount, fillAmounts);
+        _match(buy, makerOrders, takerOrderFillAmount, fillAmounts);
 
         // Matching with carla suceeds as expected
         vm.expectEmit(true, true, true, true);
         emit OrdersMatched(exchange.hashOrder(buy.order), randomAddress, 0, yes, 50_000_000, 100_000_000);
         vm.prank(carla);
-        exchange.matchOrders(buy, makerOrders, takerOrderFillAmount, fillAmounts);
+        _match(buy, makerOrders, takerOrderFillAmount, fillAmounts);
     }
 
     function testMatchZeroTakerAmount() public {
@@ -700,11 +416,10 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         uint256 takerOrderFillAmount = 50_000_000;
 
-        // Reverts with validation error since price and quantity are set to 0 when takerAmount is 0
-        // This causes validation to fail: makerAmount (50M) != amount (0)
-        vm.expectRevert("Invalid maker amount in buy order");
+        // An order with a zero taker amount is rejected before any other validation
+        vm.expectRevert(ZeroTakerAmount.selector);
         vm.prank(admin);
-        exchange.matchOrders(buy, makerOrders, takerOrderFillAmount, fillAmounts);
+        _match(buy, makerOrders, takerOrderFillAmount, fillAmounts);
     }
 
     function testMatchInvalidFillAmount() public {
@@ -724,6 +439,6 @@ contract MatchOrdersTest is BaseExchangeTest {
         // Reverts
         vm.expectRevert(MakingGtRemaining.selector);
         vm.prank(admin);
-        exchange.matchOrders(buy, makerOrders, takerOrderFillAmount, fillAmounts);
+        _match(buy, makerOrders, takerOrderFillAmount, fillAmounts);
     }
 }

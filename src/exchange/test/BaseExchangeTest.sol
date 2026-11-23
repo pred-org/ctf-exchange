@@ -38,6 +38,7 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
     uint256 public no;
 
     address public admin = alice;
+    address public feeReceiver;
     uint256 internal bobPK = 0xB0B;
     uint256 internal carlaPK = 0xCA414;
     address public bob;
@@ -73,8 +74,11 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
         yes = _getPositionId(2);
         no = _getPositionId(1);
 
+        // Dedicated fee receiver that never trades
+        feeReceiver = makeAddr("feeReceiver");
+
         vm.startPrank(admin);
-        exchange = new CTFExchange(address(usdc), address(ctf), address(0), address(0));
+        exchange = new CTFExchange(address(usdc), address(ctf), address(0), address(0), feeReceiver);
         exchange.registerToken(yes, no, conditionId, questionID);
         exchange.addOperator(bob);
         exchange.addOperator(carla);
@@ -88,23 +92,6 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
 
     function _getPositionId(uint256 indexSet) internal view returns (uint256) {
         return ctf.getPositionId(IERC20(address(usdc)), ctf.getCollectionId(bytes32(0), conditionId, indexSet));
-    }
-
-    function _createAndSignOrderWithFee(
-        uint256 pk,
-        uint256 tokenId,
-        uint256 makerAmount,
-        uint256 takerAmount,
-        uint256 feeRateBps,
-        Side side,
-        bytes32 questionId,
-        Intent intent
-    ) internal returns (OrderIntent memory) {
-        address maker = vm.addr(pk);
-        OrderIntent memory order = _createOrder(maker, tokenId, makerAmount, takerAmount, side, questionId, intent);
-        order.order.feeRateBps = feeRateBps;
-        order.order.signature = _signMessage(pk, exchange.hashOrder(order.order));
-        return order;
     }
 
     function _createAndSignOrder(uint256 pk, uint256 tokenId, uint256 makerAmount, uint256 takerAmount, Side side, bytes32 questionId, Intent intent)
@@ -183,7 +170,6 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
             nonce: 0,
             intent: intent,
             questionId: questionId,
-            feeRateBps: 0,
             signatureType: SignatureType.EOA,
             signature: new bytes(0)
         });
@@ -277,12 +263,28 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
         return CalculatorHelper._calculatePrice(makerAmount, takerAmount, side);
     }
 
-    function calculateFee(uint256 _feeRate, uint256 _amount, uint256 makerAmount, uint256 takerAmount, Side side, uint256 feeRatio)
-        internal
-        view
-        returns (uint256)
-    {
-        return CalculatorHelper.calculateFee(_feeRate, _amount, makerAmount, takerAmount, side, feeRatio);
+    /// @dev matchOrders with zero taker and maker fees
+    function _match(
+        OrderIntent memory takerOrder,
+        OrderIntent[] memory makerOrders,
+        uint256 takerFillAmount,
+        uint256[] memory makerFillAmounts
+    ) internal {
+        exchange.matchOrders(
+            takerOrder, makerOrders, takerFillAmount, makerFillAmounts, 0, new uint256[](makerOrders.length)
+        );
+    }
+
+    /// @dev True if `code` contains a PUSH4 (0x63) of `sel`, i.e. the selector is in the function dispatcher.
+    function _codeHasPush4(bytes memory code, bytes4 sel) internal pure returns (bool) {
+        if (code.length < 5) return false;
+        for (uint256 i = 0; i + 4 < code.length; i++) {
+            if (
+                code[i] == 0x63 && code[i + 1] == sel[0] && code[i + 2] == sel[1] && code[i + 3] == sel[2]
+                    && code[i + 4] == sel[3]
+            ) return true;
+        }
+        return false;
     }
 
     function _getTakingAmount(uint256 _making, uint256 _makerAmount, uint256 _takerAmount)

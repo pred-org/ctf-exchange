@@ -14,6 +14,12 @@ interface ITradingEE {
     error TooLittleTokensReceived();
     error MismatchedTokenIds();
     error InvalidIntent();
+    error NoMakerOrders();
+    error MismatchedArrayLengths();
+    error FeeExceedsProceeds();
+    error AssetAccountingMismatch();
+    error ZeroMakerAmount();
+    error ZeroTakerAmount();
 
     /// @notice Emitted when an order is cancelled
     event OrderCancelled(bytes32 indexed orderHash);

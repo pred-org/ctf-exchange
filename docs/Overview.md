@@ -2,7 +2,7 @@
 
 ## Overview
 
-The `CTFExchange` contract facilitates atomic swaps between binary outcome tokens (ERC1155) and the collateral asset (ERC20). It is intended to be used in a hybrid-decentralized exchange model wherein there is an operator that provides matching/ordering/execution services while settlement happens on-chain,non-custodially according to instructions in the form of signed order messages. The CTF exchange allows for matching operations that include a mint/merge operation which allows orders for complementary outcome tokens to be crossed. Orders are represented as signed typed structured data (EIP712). Additionally, the CTFExchange implements symmetric fees. When orders are matched, one side is considered the maker and the other side is considered the taker. The relationship is always either one to one or many to one (maker to taker) and any price improvement is captured by the taking agent. 
+The `CTFExchange` contract facilitates atomic swaps between binary outcome tokens (ERC1155) and the collateral asset (ERC20). It is intended to be used in a hybrid-decentralized exchange model wherein there is an operator that provides matching/ordering/execution services while settlement happens on-chain,non-custodially according to instructions in the form of signed order messages. The CTF exchange allows for matching operations that include a mint/merge operation which allows orders for complementary outcome tokens to be crossed. Orders are represented as signed typed structured data (EIP712). Additionally, the CTFExchange charges operator-supplied fees in collateral (see [Fees](#fees)). When orders are matched, one side is considered the maker and the other side is considered the taker. The relationship is always either one to one or many to one (maker to taker) and any price improvement is captured by the taking agent. 
 
 ## Matching Scenarios 
 
@@ -49,7 +49,7 @@ The `CTFExchange` contract facilitates atomic swaps between binary outcome token
 
 #### Match Operation Overview
 
-`matchOrders(makerOrder, [takerOrder], 50, [25])`
+`matchOrders(makerOrder, [takerOrder], 50, [25], 0, [0])` (fees left at 0 here; see [Fees](#fees))
 
 1. Transfer **50** token **`A`** from **userB** into `CTFExchange`
 2. Transfer **25** **`C`** from **userA** into `CTFExchange`
@@ -90,7 +90,7 @@ The `CTFExchange` contract facilitates atomic swaps between binary outcome token
 
 #### Match Operation Overview
 
-`matchOrders(makerOrder, [takerOrder], 25, 25)`
+`matchOrders(makerOrder, [takerOrder], 25, [25], 0, [0])`
 
 1. Transfer **25** **`C`** from **userB** into `CTFExchange`
 2. Transfer **25** **`C`** from **userA** into `CTFExchange`
@@ -133,7 +133,7 @@ The `CTFExchange` contract facilitates atomic swaps between binary outcome token
 
 #### Match Operation Overview
 
-`matchOrders(makerOrder, [takerOrder], 50, 50)`
+`matchOrders(makerOrder, [takerOrder], 50, [50], 0, [0])`
 
 1. Transfer **50** **`A'`** from **userB** into `CTFExchange`
 2. Transfer **50** **`A`** from **userA** into `CTFExchange`
@@ -143,69 +143,40 @@ The `CTFExchange` contract facilitates atomic swaps between binary outcome token
 
 ## Fees
 
-Fees are levied in the output asset (proceeds). Fees for binary options with a complementary relationship (ie **`A`** + **`A'`** = **`C`**) must be symmetric to preserve market integrity. Symmetric means that someone selling 100 shares of `A` @ $0.99 should pay the same fee value as someone buying 100 `A'` @ $0.01. An intuition for this requires understanding that minting/merging a complementary token set for collateral can happen at any time. Fees are thus implemented in the following manner. 
+Every fee is paid in collateral (**`C`**), never in outcome tokens. The operator supplies the fee for each order in each match (`takerFeeAmount`, `makerFeeAmounts`), so fee policy lives off chain; a fee curve such as `baseRate * min(price, 1-price) * shares`, which keeps fees symmetric between complementary tokens, is applied by the operator. The contract only checks each fee against an admin-set cap and pays it to `feeReceiver`.
 
-If buying (ie receiving **`A`** or **`A'`**), the fee is levied on the proceed tokens. If selling (ie receiving **`C`**), the fee is levied on the proceed collateral. The base fee rate (`baseFeeRate`) is signed into the order struct. The base fee rate corresponds to 2x the fee rate (collateral per unit of outcome token) paid by traders when the price of the two tokens is equal (ie $0.50 and $0.50). Moving away from a centered price, the following formulas are used to calculate the fees making sure to maintain symmetry.
+**Cap.** `maxFeeRateBps` defaults to 500 (5%) and is set by the admin (`setMaxFeeRate`, below 10,000; 0 disables the cap). A fee passes if it is 0 or at most `cashValue * maxFeeRateBps / 10,000`, rounded down.
 
-usdcFee =  baseRate * min(price, 1-price) * outcomeShareCount
+**Cash value each fee is checked against:**
 
-**Case 1:** If selling outcome tokens (base) for collateral (quote):
+| Order | Cash value |
+|---|---|
+| Maker BUY | collateral it pays for the fill (fee excluded) |
+| Maker SELL | its proceeds |
+| Taker BUY | collateral actually spent (the fill minus the refund from price improvement) |
+| Taker SELL | collateral actually received |
 
-$feeQuote =  baseRate * \min(price, 1-price) * size$
-
-**Case 2:** If buying outcome tokens (base) with collateral (quote):
-
-$feeBase =  baseRate * \min(price, 1-price) * \frac{size}{price}$
+**Who pays, and how.** A BUY pays its fee on top of the trade cash and receives every share bought. A maker BUY's fee is transferred in with its fill and paid out to the fee receiver right away, before its mint. A taker BUY's fee is transferred in with its fill and stays in the exchange while the makers settle, because its cap needs the net spend; the overfill check (`AssetAccountingMismatch`) guarantees no maker payout or mint can use it, and it is paid out before the refund. A SELL pays its fee out of its proceeds (`FeeExceedsProceeds` if the fee is larger). No fee is ever refunded, swept to a taker or left in the exchange. Each fee is its own transfer and emits `FeeCharged(feeReceiver, amount)`; `OrderFilled.fee` is the fee in collateral.
 
 ### Fee Examples:
 
-*(assume the full order is filled)*
-
-`baseFeeRate` = 0.02 (usdc/condition)
+*(max fee rate 5%)*
 
 ____
 
-BUY **100** **`A`** @ **$0.50** 
+BUY **100** **`A`** @ **$0.50** against a SELL @ **$0.50**
 
-`fee` = 2 **`A`**
-
-($1.00 in value)
+The taker pays 50 **`C`** + fee and receives 100 **`A`**. Max fee: 2.5 **`C`**.
 ___
 
-SELL **100** **`A'`** @ **$0.50** 
+BUY **100** **`A`** @ **$0.55** filled against a SELL @ **$0.50**
 
-`fee` = 1.0 **`C`**
-
-($1.00 in value)
+The taker transfers 55 **`C`** + fee, the maker is paid 50 **`C`**, and 5 **`C`** is refunded. The fee is checked on the 50 **`C`** actually spent. Max fee: 2.5 **`C`**.
 ___
 
-BUY **100** **`A`** @ **$0.10** 
+SELL **100** **`A`** @ **$0.45** filled against a BUY @ **$0.50**
 
-`fee` = 2 **`A`**
-
-($0.20 in value)
-___
-
-SELL **100** **`A``** @ **$0.90** 
-
-`fee` = 0.20 **`C`**
-
-($0.20 in value)
-
-___
-
-BUY **100** **`A`** @ **$0.90** 
-
-`fee` = .222 **`A`**
-
-($0.20 in value)
-___
-
-SELL **100** **`A``** @ **$0.10** 
-
-`fee` = 0.20 **`C`**
-
-($0.20 in value)
+The taker receives 50 **`C`** − fee. The fee is checked on the 50 **`C`** actually received. Max fee: 2.5 **`C`**.
 
 ## Package Layout
 
