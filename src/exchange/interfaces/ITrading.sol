@@ -4,11 +4,8 @@ pragma solidity <0.9.0;
 import { OrderStatus, Order } from "../libraries/OrderStructs.sol";
 
 interface ITradingEE {
-    error NotOwner();
     error NotTaker();
     error OrderFilledOrCancelled();
-    error OrderExpired();
-    error InvalidNonce();
     error MakingGtRemaining();
     error NotCrossing();
     error TooLittleTokensReceived();
@@ -20,9 +17,6 @@ interface ITradingEE {
     error AssetAccountingMismatch();
     error ZeroMakerAmount();
     error ZeroTakerAmount();
-
-    /// @notice Emitted when an order is cancelled
-    event OrderCancelled(bytes32 indexed orderHash);
 
     /// @notice Emitted when an order is filled
     event OrderFilled(

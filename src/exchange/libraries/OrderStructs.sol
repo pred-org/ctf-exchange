@@ -2,7 +2,7 @@
 pragma solidity <0.9.0;
 
 bytes32 constant ORDER_TYPEHASH = keccak256(
-    "Order(uint256 salt,address maker,address signer,address taker,uint256 price,uint256 quantity,uint256 expiration,uint256 nonce,bytes32 questionId,uint8 intent,uint8 signatureType)"
+    "Order(uint256 salt,address maker,address signer,address taker,uint256 price,uint256 quantity,bytes32 questionId,uint8 intent,uint8 signatureType)"
 );
 
 struct OrderIntent {
@@ -30,10 +30,6 @@ struct Order {
     uint256 price;
     /// @notice Quantity of the order to be executed
     uint256 quantity;
-    /// @notice Timestamp after which the order is expired
-    uint256 expiration;
-    /// @notice Nonce used for onchain cancellations
-    uint256 nonce;
     /// @notice Question Id of the order
     bytes32 questionId;
     /// @notice The intent of the order: LONG or SHORT

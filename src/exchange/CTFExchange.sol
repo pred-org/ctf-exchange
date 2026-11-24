@@ -9,7 +9,7 @@ import { Trading } from "./mixins/Trading.sol";
 import { Registry } from "./mixins/Registry.sol";
 import { Pausable } from "./mixins/Pausable.sol";
 import { Signatures } from "./mixins/Signatures.sol";
-import { NonceManager } from "./mixins/NonceManager.sol";
+import { UserPausable } from "./mixins/UserPausable.sol";
 import { AssetOperations } from "./mixins/AssetOperations.sol";
 
 import { BaseExchange } from "./BaseExchange.sol";
@@ -26,10 +26,10 @@ contract CTFExchange is
     Fees,
     Pausable,
     AssetOperations,
-    Hashing("Pred CTF Exchange", "1"),
-    NonceManager,
+    Hashing("Pred CTF Exchange", "2"),
     Registry,
     Signatures,
+    UserPausable,
     Trading
 {
     constructor(address _collateral, address _ctf, address _proxyFactory, address _safeFactory, address _feeReceiver)
@@ -50,6 +50,12 @@ contract CTFExchange is
     /// @notice Unpause trading on the Exchange
     function unpauseTrading() external onlyAdmin {
         _unpauseTrading();
+    }
+
+    /// @notice Sets the number of blocks after which a user's pause becomes effective
+    /// @param _interval - The new user pause block interval
+    function setUserPauseBlockInterval(uint256 _interval) external onlyAdmin {
+        _setUserPauseBlockInterval(_interval);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -87,11 +93,6 @@ contract CTFExchange is
     {
         (uint256 takingAmount, bytes32 orderHash) = _performOrderChecks(orderIntent, makingAmount, fee);
         return (takingAmount, orderHash);
-    }
-
-    function updateOrderStatus(OrderIntent memory orderIntent, uint256 makingAmount) external onlyOperator notPaused {
-        bytes32 orderHash = hashOrder(orderIntent.order);
-        _updateOrderStatus(orderHash, orderIntent, makingAmount);
     }
 
     /*//////////////////////////////////////////////////////////////

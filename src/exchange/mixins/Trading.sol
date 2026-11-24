@@ -6,16 +6,16 @@ import { IHashing } from "../interfaces/IHashing.sol";
 import { ITrading } from "../interfaces/ITrading.sol";
 import { IRegistry } from "../interfaces/IRegistry.sol";
 import { ISignatures } from "../interfaces/ISignatures.sol";
-import { INonceManager } from "../interfaces/INonceManager.sol";
+import { IUserPausable } from "../interfaces/IUserPausable.sol";
 import { IAssetOperations } from "../interfaces/IAssetOperations.sol";
 import { IERC1155 } from "openzeppelin-contracts/token/ERC1155/IERC1155.sol";
 
 import { CalculatorHelper } from "../libraries/CalculatorHelper.sol";
-import { Order, Side, MatchType, OrderStatus, Intent, OrderIntent } from "../libraries/OrderStructs.sol";
+import { Side, MatchType, OrderStatus, Intent, OrderIntent } from "../libraries/OrderStructs.sol";
 
 /// @title Trading
 /// @notice Implements logic for trading CTF assets
-abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, INonceManager, IAssetOperations {
+abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, IUserPausable, IAssetOperations {
     /// @notice Mapping of orders to their current status
     mapping(bytes32 => OrderStatus) public orderStatus;
 
@@ -32,41 +32,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         _validateOrder(orderHash, orderIntent);
     }
 
-    /// @notice Cancels an order
-    /// An order can only be cancelled by its maker, the address which holds funds for the order
-    /// @notice order - The order to be cancelled
-    function cancelOrder(Order memory order) external {
-        _cancelOrder(order);
-    }
-
-    /// @notice Cancels a set of orders
-    /// @notice orders - The set of orders to be cancelled
-    function cancelOrders(OrderIntent[] memory orders) external {
-        uint256 length = orders.length;
-        uint256 i = 0;
-        for (; i < length;) {
-            _cancelOrder(orders[ i].order);
-            unchecked {
-                ++i;
-            }
-        }
-    }
-
-    function _cancelOrder(Order memory order) internal {
-        if (order.maker != msg.sender) revert NotOwner();
-
-        bytes32 orderHash = hashOrder(order);
-        OrderStatus storage status = orderStatus[orderHash];
-        if (status.isFilledOrCancelled) revert OrderFilledOrCancelled();
-
-        status.isFilledOrCancelled = true;
-        emit OrderCancelled(orderHash);
-    }
-
     function _validateOrder(bytes32 orderHash, OrderIntent memory order) internal view {
-        // Validate order expiration
-        if (order.order.expiration > 0 && order.order.expiration < block.timestamp) revert OrderExpired();
-
         // Validate signature
         validateOrderSignature(orderHash, order.order);
 
@@ -76,8 +42,8 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         // Validate that the order can be filled
         if (orderStatus[orderHash].isFilledOrCancelled) revert OrderFilledOrCancelled();
 
-        // Validate nonce
-        if (!isValidNonce(order.order.maker, order.order.nonce)) revert InvalidNonce();
+        // Validate that the user is not paused
+        if (isUserPaused(order.order.maker)) revert UserIsPaused();
     }
 
     /// @notice Matches orders against each other

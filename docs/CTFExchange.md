@@ -122,6 +122,25 @@ Emits:
 - `MaxFeeRateUpdated(rate)`
 
 
+## `setUserPauseBlockInterval`
+
+Sets the number of blocks between a user's `pauseUser` call and the pause taking effect (see `UserPausable`).
+
+Parameters:
+
+```java
+uint256 _interval // the new interval in blocks; at most 302,400
+```
+
+Requirements:
+
+- caller is `admin` (`onlyAdmin`)
+- `_interval` is at most 302,400 (`ExceedsMaxPauseInterval`)
+
+Emits:
+
+- `UserPauseBlockIntervalUpdated(oldInterval, _interval)`
+
 ## `setProxyFactory`
 
 Sets `proxyFactory` to new PRED proxy wallet factory address. 

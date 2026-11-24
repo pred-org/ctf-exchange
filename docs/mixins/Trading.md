@@ -30,55 +30,17 @@ Parameters:
 Order order // order to be validated
 ```
 
-## `cancelOrder`
-
-Cancels an order. Calls `_cancelOrder` with the order. An order can only be cancelled by its maker, the address which holds funds for the order.
-
-Parameters:
-
-```java
-Order order // order to be cancelled
-```
-
-## `cancelOrders`
-
-Cancels a set of orders by calling `_cancelOrder` on each order is provided order array. 
-
-Parameters:
-
-```java
-Order[] orders // orders to be cancelled
-```
-
-## `_cancelOrder`
-
-Cancels an order by setting its status to completed.
-
-Requirements:
-
-- order's `maker` must be `msg.sender`
-- order cannot have already been filled
-
-Parameters:
-
-```java
-Order order // order  to cancel
-```
-
-Emits:
-
-- `OrderCancelled(orderHash)`
-
 ## `_validateOrder`
 
 Validates an order alongside its hash. Reverts if order is not valid.
 
 Requirements:
 
-- order is not expired
 - order signature is valid for order
 - order is not already filled
-- order has valid nonce
+- order's `maker` has not paused its account (`UserIsPaused`, see `UserPausable`)
+
+There is no on-chain cancel, nonce or expiry: a matched order can't be made to revert by cancelling or expiring it on-chain. Cancellation and expiry are handled off-chain.
 
 Parameters:
 

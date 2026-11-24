@@ -16,6 +16,19 @@ contract CTFExchangeTest is BaseExchangeTest {
         assertFalse(exchange.isOperator(brian));
     }
 
+    function test_domainSeparator_version2() public {
+        bytes32 expected = keccak256(
+            abi.encode(
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256("Pred CTF Exchange"),
+                keccak256("2"),
+                block.chainid,
+                address(exchange)
+            )
+        );
+        assertEq(exchange.domainSeparator(), expected);
+    }
+
     function testAuth() public {
         vm.expectEmit(true, true, true, true);
         emit NewAdmin(henry, admin);
@@ -156,18 +169,6 @@ contract CTFExchangeTest is BaseExchangeTest {
         exchange.validateOrder(order);
     }
 
-    function testValidateInvalidNonce() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
-        vm.prank(bob);
-        exchange.incrementNonce();
-        vm.expectRevert(InvalidNonce.selector);
-        exchange.validateOrder(order);
-
-        order.order.nonce = 1;
-        order.order.signature = _signMessage(bobPK, exchange.hashOrder(order.order));
-        exchange.validateOrder(order);
-    }
-
     function testValidateInvalidSignerMaker() public {
         OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         // For EOA signature type, signer and maker MUST be the same
@@ -176,14 +177,6 @@ contract CTFExchangeTest is BaseExchangeTest {
         order.order.signature = _signMessage(bobPK, exchange.hashOrder(order.order));
 
         vm.expectRevert(InvalidSignature.selector);
-        exchange.validateOrder(order);
-    }
-
-    function testValidateInvalidExpiration() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
-        vm.warp(block.timestamp + 1000);
-        order.order.expiration = 50;
-        vm.expectRevert(OrderExpired.selector);
         exchange.validateOrder(order);
     }
 
@@ -203,16 +196,29 @@ contract CTFExchangeTest is BaseExchangeTest {
         _match(buy, makerOrders, 50_000_000, fillAmounts);
     }
 
-    function test_orderTypehash_hasNoFeeRateBps() public {
+    /// The signed order has no fee rate, no expiration and no nonce: fees are set per fill by the operator, and
+    /// there is no on-chain expiry or cancel a maker could use to make a matched order revert.
+    function test_orderTypehash_noFeeExpirationOrNonce() public {
         assertEq(
             ORDER_TYPEHASH,
             keccak256(
-                "Order(uint256 salt,address maker,address signer,address taker,uint256 price,uint256 quantity,uint256 expiration,uint256 nonce,bytes32 questionId,uint8 intent,uint8 signatureType)"
+                "Order(uint256 salt,address maker,address signer,address taker,uint256 price,uint256 quantity,bytes32 questionId,uint8 intent,uint8 signatureType)"
             )
         );
     }
 
-    /// An order signed over the previous typehash (which carried feeRateBps) must never verify.
+    /// hashOrder is the EIP-712 digest of exactly the signed fields, in type-string order.
+    function test_hashOrder_matchesEip712() public {
+        Order memory o = _createOrder(bob, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG).order;
+        bytes32 structHash = keccak256(
+            abi.encode(
+                ORDER_TYPEHASH, o.salt, o.maker, o.signer, o.taker, o.price, o.quantity, o.questionId, o.intent, o.signatureType
+            )
+        );
+        assertEq(exchange.hashOrder(o), keccak256(abi.encodePacked("\x19\x01", exchange.domainSeparator(), structHash)));
+    }
+
+    /// An order signed in the format live today (with expiration, nonce and feeRateBps) must never verify.
     function test_oldTypehashSignature_rejected() public {
         OrderIntent memory order = _createOrder(bob, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
         bytes32 oldTypehash = keccak256(
@@ -228,10 +234,10 @@ contract CTFExchangeTest is BaseExchangeTest {
                 o.taker,
                 o.price,
                 o.quantity,
-                o.expiration,
-                o.nonce,
+                uint256(0), // expiration
+                uint256(0), // nonce
                 o.questionId,
-                uint256(0),
+                uint256(0), // feeRateBps
                 o.intent,
                 o.signatureType
             )
@@ -251,75 +257,35 @@ contract CTFExchangeTest is BaseExchangeTest {
         assertFalse(_codeHasPush4(code, 0x19f4ff2f), "setFeeRatio present");
     }
 
-    function testCancelOrder(uint256 makerAmount, uint256 takerAmount, uint256 tokenId) public {
-        vm.assume(tokenId > 0);
-
-        OrderIntent memory order = _createAndSignOrder(bobPK, tokenId, makerAmount, takerAmount, Side.BUY, questionID, Intent.LONG);
-        bytes32 orderHash = exchange.hashOrder(order.order);
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderCancelled(orderHash);
-        vm.prank(bob);
-        exchange.cancelOrder(order.order);
+    /// updateOrderStatus (record a fill with no settlement) no longer exists; nothing called it. Selector from
+    /// `forge inspect CTFExchange methodIdentifiers` after the order format change.
+    function test_updateOrderStatusRemoved() public {
+        bytes memory code = address(exchange).code;
+        assertFalse(_codeHasPush4(code, 0x4d2c3cf2), "updateOrderStatus present");
+        assertTrue(_codeHasPush4(code, 0x8167fb29), "performOrderChecks missing (scan broken)");
     }
 
-    function testCancelOrders(uint256 makerAmount, uint256 takerAmount, uint256 tokenId) public {
-        vm.assume(tokenId > 0);
+    /// No on-chain cancel or nonce: a maker can't make an order that was matched off-chain revert on-chain by
+    /// cancelling it or bumping its nonce. The cancel selectors are built from the current Order / OrderIntent
+    /// shapes (so they follow any change to the structs), and the construction is checked against hashOrder's and
+    /// validateOrder's real selectors, which take the same tuples.
+    function test_cancelAndNonceFunctionsRemoved() public {
+        string memory order = "(uint256,address,address,address,uint256,uint256,bytes32,uint8,uint8,bytes)";
+        string memory intent = string.concat("(uint256,uint8,", order, ",uint256,uint256)");
+        assertEq(_selector(string.concat("hashOrder(", order, ")")), exchange.hashOrder.selector, "Order shape");
+        assertEq(_selector(string.concat("validateOrder(", intent, ")")), exchange.validateOrder.selector, "OrderIntent shape");
 
-        OrderIntent memory o1 = _createAndSignOrder(bobPK, tokenId, makerAmount, takerAmount, Side.BUY, questionID, Intent.LONG);
-        bytes32 o1Hash = exchange.hashOrder(o1.order);
-
-        OrderIntent memory o2 = _createAndSignOrder(bobPK, tokenId, makerAmount, takerAmount, Side.SELL, questionID, Intent.SHORT);
-        bytes32 o2Hash = exchange.hashOrder(o2.order);
-
-        OrderIntent[] memory orders = new OrderIntent[](2);
-        orders[0] = o1;
-        orders[1] = o2;
-
-        vm.expectEmit(true, true, true, true);
-        emit OrderCancelled(o1Hash);
-        emit OrderCancelled(o2Hash);
-
-        vm.prank(bob);
-        exchange.cancelOrders(orders);
+        bytes memory code = address(exchange).code;
+        assertFalse(_codeHasPush4(code, _selector(string.concat("cancelOrder(", order, ")"))), "cancelOrder present");
+        assertFalse(_codeHasPush4(code, _selector(string.concat("cancelOrders(", intent, "[])"))), "cancelOrders present");
+        assertFalse(_codeHasPush4(code, 0x627cdcb9), "incrementNonce present");
+        assertFalse(_codeHasPush4(code, 0x7ecebe00), "nonces present");
+        assertFalse(_codeHasPush4(code, 0x0647ee20), "isValidNonce present");
+        assertTrue(_codeHasPush4(code, bytes4(keccak256("getFeeReceiver()"))), "control selector missing (scan broken)");
     }
 
-    function testCancelOrderNotOwner() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
-        vm.expectRevert(NotOwner.selector);
-        vm.prank(carla);
-        exchange.cancelOrder(order.order);
-    }
-
-    function testCancelOrderOrderFilledOrCancelled() public {
-        _mintTestTokens(bob, address(exchange), 1_000_000_000);
-        _mintTestTokens(carla, address(exchange), 1_000_000_000);
-
-        OrderIntent memory order = _createAndSignOrder(bobPK, yes, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
-
-        (OrderIntent[] memory makerOrders, uint256[] memory fillAmounts) = _carlaSellsYes();
-        vm.prank(carla);
-        _match(order, makerOrders, 50_000_000, fillAmounts);
-
-        vm.expectRevert(OrderFilledOrCancelled.selector);
-        vm.prank(bob);
-        exchange.cancelOrder(order.order);
-    }
-
-    function testCancelOrderNonExistent() public {
-        OrderIntent memory order = _createAndSignOrder(bobPK, 1, 50_000_000, 100_000_000, Side.BUY, questionID, Intent.LONG);
-
-        // Cancelling a new order is valid, the order will now be unfillable
-        vm.prank(bob);
-        exchange.cancelOrder(order.order);
-
-        OrderStatus memory status = exchange.getOrderStatus(exchange.hashOrder(order.order));
-        assertTrue(status.isFilledOrCancelled);
-        assertEq(status.remaining, 0);
-
-        vm.expectRevert(OrderFilledOrCancelled.selector);
-        vm.prank(bob);
-        exchange.cancelOrder(order.order);
+    function _selector(string memory signature) internal pure returns (bytes4) {
+        return bytes4(keccak256(bytes(signature)));
     }
 
     // function testIntentValidation() public {

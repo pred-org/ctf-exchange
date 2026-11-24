@@ -166,8 +166,6 @@ contract BaseExchangeTest is TestHelper, IAuthEE, IFeesEE, IRegistryEE, IPausabl
             taker: address(0),
             price: price,
             quantity: quantity,
-            expiration: 0,
-            nonce: 0,
             intent: intent,
             questionId: questionId,
             signatureType: SignatureType.EOA,
