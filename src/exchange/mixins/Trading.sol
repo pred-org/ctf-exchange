@@ -50,7 +50,9 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     /// Matches a taker order against a list of maker orders
     /// @param takerOrder       - The active order to be matched
     /// @param makerOrders      - The array of passive orders to be matched against the active order
-    /// @param takerFillAmount  - The amount to fill on the taker order, in terms of the maker amount
+    /// @param takerFillAmount  - The amount to fill on the taker order, in terms of the maker amount. For a BUY taker
+    /// it is the most it may spend: it is settled and recorded on what the makers consume and the rest is refunded.
+    /// A SELL taker's whole amount is recorded.
     /// @param makerFillAmounts - The array of amounts to fill on the maker orders, in terms of the maker amount
     /// @param takerFeeAmount   - The fee charged to the taker order, in collateral
     /// @param makerFeeAmounts  - The fees charged to the maker orders, in collateral
@@ -67,8 +69,9 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
             revert MismatchedArrayLengths();
         }
 
-        // The taker fee is validated after the makers settle, on the collateral actually spent or received
-        (uint256 taking, bytes32 orderHash) = _performOrderChecks(takerOrder, takerFillAmount, 0);
+        // The taker is validated now and recorded after the makers settle, on what executed. Its fee is validated
+        // after the makers settle too, on the collateral actually spent or received.
+        bytes32 orderHash = _validateOrderAndHash(takerOrder, takerFillAmount);
         (uint256 makerAssetId, uint256 takerAssetId) = _deriveAssetIds(takerOrder);
 
         // Transfer takerOrder making amount from taker order to the Exchange; a BUY taker also brings its fee
@@ -79,10 +82,18 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
             takerOrder.side == Side.BUY ? takerFillAmount + takerFeeAmount : takerFillAmount
         );
 
+        uint256 executed;
+        uint256 taking;
         {
             // Fill the maker orders; each maker fee is charged as that maker settles
-            uint256 cashValue =
+            (uint256 takerUsed, uint256 cashValue) =
                 _fillMakerOrders(takerOrder, makerOrders, makerFillAmounts, makerFeeAmounts, takerFillAmount);
+
+            // A BUY taker is settled and recorded on the collateral the makers consumed: its minimum shares come from
+            // that, and the rest of what was sent is refunded below. A SELL taker is recorded on its whole amount.
+            executed = takerOrder.side == Side.BUY ? takerUsed : takerFillAmount;
+            if (executed == 0) revert ZeroMakerAmount();
+            taking = _recordFill(orderHash, takerOrder, executed, 0);
 
             // Charge the taker fee and transfer the order proceeds to the taker order maker.
             // The fee is capped on the collateral actually spent (BUY) or actually received (SELL).
@@ -101,12 +112,12 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
             address(this),
             makerAssetId,
             takerAssetId,
-            takerFillAmount,
+            executed,
             taking,
             takerFeeAmount
         );
 
-        emit OrdersMatched(orderHash, takerOrder.order.maker, makerAssetId, takerAssetId, takerFillAmount, taking);
+        emit OrdersMatched(orderHash, takerOrder.order.maker, makerAssetId, takerAssetId, executed, taking);
     }
 
     /// @notice Charges the taker fee and transfers the order proceeds to the taker order maker
@@ -141,6 +152,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
 
     /// @notice Fills the maker orders and measures the taker's side of them
     /// @param takerFillAmount  - The taker's making amount; the makers can never consume more
+    /// @return takerUsed       - The taker's making asset the makers consumed
     /// @return cashValue       - Collateral the taker actually spends (BUY) or actually receives (SELL)
     function _fillMakerOrders(
         OrderIntent memory takerOrder,
@@ -148,8 +160,7 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         uint256[] memory makerFillAmounts,
         uint256[] memory makerFeeAmounts,
         uint256 takerFillAmount
-    ) internal returns (uint256 cashValue) {
-        uint256 takerUsed;
+    ) internal returns (uint256 takerUsed, uint256 cashValue) {
         uint256 takerReceived;
         uint256 length = makerOrders.length;
         uint256 i = 0;
@@ -222,19 +233,30 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         return (making, making - taking);
     }
 
-    /// @notice Performs common order computations and validation
-    /// 1) Validates the order taker
-    /// 2) Rejects zero fills and zero order amounts
-    /// 3) Computes the order hash
-    /// 4) Validates the order
-    /// 5) Computes taking amount and validates the fee against the max fee rate
-    /// 6) Updates the order status in storage
+    /// @notice Performs common order computations and validation, then records the fill
+    /// (`_validateOrderAndHash`, then `_recordFill`)
     /// @param orderIntent    - The order intent being prepared
     /// @param making   - The amount of the order being filled, in terms of maker amount
     /// @param fee      - The fee charged to the order by the operator, in collateral
     function _performOrderChecks(OrderIntent memory orderIntent, uint256 making, uint256 fee)
         internal
         returns (uint256 takingAmount, bytes32 orderHash)
+    {
+        orderHash = _validateOrderAndHash(orderIntent, making);
+        takingAmount = _recordFill(orderHash, orderIntent, making, fee);
+    }
+
+    /// @notice Validates an order before it is filled
+    /// 1) Validates the order taker
+    /// 2) Rejects zero fills and zero order amounts
+    /// 3) Computes the order hash
+    /// 4) Validates the order and its price
+    /// @param orderIntent  - The order intent being prepared
+    /// @param making       - The amount of the order being filled, in terms of maker amount
+    function _validateOrderAndHash(OrderIntent memory orderIntent, uint256 making)
+        internal
+        view
+        returns (bytes32 orderHash)
     {
         _validateTaker(orderIntent.order.taker);
 
@@ -247,13 +269,29 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         // Validate order
         _validateOrder(orderHash, orderIntent);
 
-        // Calculate taking amount
+        // Validate the price against the order's amounts
         _validatePrice(orderIntent);
+    }
 
+    /// @notice Records a fill of a validated order
+    /// 1) Computes taking amount and validates the fee against the max fee rate
+    /// 2) Updates the order status in storage
+    /// @param orderHash    - The order hash, from `_validateOrderAndHash`
+    /// @param orderIntent  - The order intent being filled
+    /// @param making       - The amount filled, in terms of maker amount
+    /// @param fee          - The fee charged to the order by the operator, in collateral
+    function _recordFill(bytes32 orderHash, OrderIntent memory orderIntent, uint256 making, uint256 fee)
+        internal
+        returns (uint256 takingAmount)
+    {
         takingAmount = _calculateTakingAndValidateFee(orderIntent, making, fee);
 
+        // A BUY fill uses its cash at the order's price rounded up, so many small fills can never add up to more than the
+        // order signed. The shares it delivers (takingAmount) stay rounded down.
         uint256 remainingAmount = making;
-        if (orderIntent.side == Side.BUY) remainingAmount = takingAmount;
+        if (orderIntent.side == Side.BUY) {
+            remainingAmount = (making * orderIntent.takerAmount + orderIntent.makerAmount - 1) / orderIntent.makerAmount;
+        }
 
         // Update the order status in storage
         _updateOrderStatus(orderHash, orderIntent, remainingAmount);

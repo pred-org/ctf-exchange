@@ -6,7 +6,9 @@ Trading implements the core exchange logic for trading CTF assets.
 
 ## `getOrderStatus`
 
-Get the status of an order. An order can either be not-filled, partially filled or fully filled. If an order has not been filled, its hash will not exist in the `orderStatus` mapping. If it has been partially filled its hash will exist in this mapping and the maker amount `remaining` will be defined. If the order has been fully filled the hash will exist and the `isCompleted` bool in the `OrderStatus` object will be `true`
+Returns the stored fill status for an order hash. An unfilled order has the default status (`remaining = 0`, `isFilledOrCancelled = false`); its first fill starts from the signed `quantity`. A completed order has `isFilledOrCancelled = true`.
+
+`remaining` is shared capacity in signed-quantity units, not necessarily the actual shares still to be delivered. SELL fills consume the shares sold. BUY fills consume cash converted to quantity units at the signed amount ratio, rounded up (see `_recordFill`).
 
 Parameters:
 
@@ -53,14 +55,15 @@ Order order // order object corresponding to orderHash
 
 Matches a taker order against an array of maker orders up to the amounts specified. Validation is performed to make sure each maker order is able to be filled with the taker order up to the amount specified. Every fee is paid in collateral to `feeReceiver`, each as its own transfer. The order of operations is:
 
-1. Validate the taker order (`_performOrderChecks` with fee 0; the taker fee is validated after settlement)
-2. Transfer making amount from taker order to exchange; a BUY taker also transfers its fee
-3. Fill each maker order (`_fillMakerOrder`), each one charging its own fee
-4. Revert with `AssetAccountingMismatch` if the makers consumed more of the taker's asset than the taker transferred
-5. Settle the taker (`_settleTakerOrder`):
-   1. BUY: validate the fee on the collateral actually spent, pay it out, then transfer every share bought (including any price improvement) to the taker order maker
-   2. SELL: validate the fee on the collateral actually received, transfer the proceeds minus the fee to the taker order maker, pay the fee out
-6. Transfer any excess making amount left in the exchange to the taker order maker
+1. Validate the taker with `_validateOrderAndHash`, without recording its fill yet.
+2. Transfer `takerFillAmount` from the taker to the exchange; a BUY taker also transfers its fee. For a BUY, this is the maximum trade cash supplied for this call.
+3. Fill each maker order (`_fillMakerOrder`), recording each maker fill and charging its fee. Measure the assets the makers consume from and produce for the taker.
+4. Revert with `AssetAccountingMismatch` if the makers consume more of the taker's asset than `takerFillAmount`.
+5. Set `executed` to the actual collateral consumed for a BUY, or the full `takerFillAmount` for a SELL. Reject zero execution, then call `_recordFill` with `executed` and fee 0. This records capacity and calculates the taker's minimum proceeds from the executed amount.
+6. Settle the taker (`_settleTakerOrder`):
+   1. BUY: validate the fee on actual trade cash spent, pay the fee, and transfer every share bought, including price improvement.
+   2. SELL: validate the fee on actual trade proceeds, transfer proceeds minus the fee, and pay the fee.
+7. Refund the remaining input-asset balance to the taker. Emit taker events using `executed`, not the amount initially supplied.
 
 Requirements:
 
@@ -77,7 +80,7 @@ Parameters:
 ```java
 OrderIntent takerOrder // taker order to be matched
 OrderIntent[] makerOrders // array of maker orders to be matched against the taker order
-uint256 takerFillAmount // amount to fill on the taker order, in terms of the maker amount
+uint256 takerFillAmount // BUY: maximum trade cash supplied, excluding fee; SELL: shares to record
 uint256[] makerFillAmounts // array of amounts to fill on the maker orders, in terms of the maker amount
 uint256 takerFeeAmount // fee charged to the taker order, in collateral
 uint256[] makerFeeAmounts // fees charged to the maker orders, in collateral
@@ -85,8 +88,8 @@ uint256[] makerFeeAmounts // fees charged to the maker orders, in collateral
 
 Emits:
 
-- `OrderFilled(orderHash, takerOrder.maker, address(this), makerAssetId, takerAssetId, takerFillAmount, taking, takerFeeAmount)`
-- `OrdersMatched(orderHash, takerOrder.maker, makerAssetId, takerAssetId, takerFillAmount, taking)`
+- `OrderFilled(orderHash, takerOrder.maker, address(this), makerAssetId, takerAssetId, executed, taking, takerFeeAmount)`
+- `OrdersMatched(orderHash, takerOrder.maker, makerAssetId, takerAssetId, executed, taking)`
 - `FeeCharged(feeReceiver, amount)` for each non-zero fee
 
 ## `_settleTakerOrder`
@@ -129,6 +132,7 @@ uint256 takerFillAmount // the taker's making amount
 Returns:
 
 ```java
+uint256 takerUsed // taker input asset consumed by the makers
 uint256 cashValue // collateral the taker actually spends (BUY) or actually receives (SELL)
 ```
 
@@ -173,7 +177,7 @@ Converts one maker fill (`making`, `taking` are the maker's amounts) into the ta
 
 ## `_performOrderChecks`
 
-Performs common order validation and calculates the taking amount for a matched order. The taking amount is proportional to the making amount that is being filled. Additionally the order status is updated to reflect the amount that is being filled.
+Calls `_validateOrderAndHash`, then `_recordFill`. It validates and records maker fills and fills submitted through the operator-only external hook. In `_matchOrders`, the taker uses these two helpers separately so its fill is recorded only after the makers settle.
 
 Requirements:
 
@@ -187,7 +191,7 @@ Parameters:
 ```java
 OrderIntent orderIntent // order being validated
 uint256 making // maker amount to be filled of order
-uint256 fee // fee charged to the order, in collateral (0 for a taker, validated after settlement)
+uint256 fee // fee charged to the order, in collateral; externally settled takers may pass 0 and validate their fee separately
 ```
 
 Returns:
@@ -196,6 +200,33 @@ Returns:
 uint256 takingAmount // taking amount corresponding to the making amount
 bytes32 orderHash // hash of the order
 ```
+
+## `_validateOrderAndHash`
+
+Checks the allowed taker, non-zero order and fill amounts, signature, token registration, fill status, user pause and signed price/amount consistency. Returns the order hash without changing fill status. A BUY's supplied maximum is not consumed here; `_matchOrders` records the cash actually executed later.
+
+## `_recordFill`
+
+For an already validated order, calculates `takingAmount` and checks any supplied fee through `_calculateTakingAndValidateFee`, then consumes capacity through `_updateOrderStatus`.
+
+```java
+bytes32 orderHash // hash returned by _validateOrderAndHash
+OrderIntent orderIntent // validated order
+uint256 making // executed maker-asset amount
+uint256 fee // fee to validate; 0 for a taker whose fee is checked after settlement
+```
+
+BUY accounting uses the signed amount ratio:
+
+- Minimum shares (`takingAmount`) = `floor(making * takerAmount / makerAmount)`.
+- Capacity consumed = `ceil(making * takerAmount / makerAmount)`.
+- SELL capacity consumed = `making` shares.
+
+Rounding BUY capacity up prevents repeated small fills from spending more than the signed cash budget. It does not round down the actual shares delivered: a BUY taker receives all shares produced by the match. Small residual capacity can represent less than one collateral base unit and be unspendable.
+
+For example, a BUY signed for $100 at a worst price of $0.50 has 200 signed-quantity units. If the makers take $60 at $0.40, it receives 150 shares but consumes 120 capacity units. The other $40 is refunded if it was supplied, and 80 capacity units remain, representing $40 at the signed price.
+
+Returns `takingAmount`, the minimum taking amount corresponding to the executed `making` amount.
 
 ## `_calculateTakingAndValidateFee`
 
@@ -290,20 +321,20 @@ Emits:
 
 ## `_updateOrderStatus`
 
-Updates the order status. Will mark as completed if the making amount plus any already filled amount of order is equal to total order size, otherwise will calculate and store the remaining amount. 
+Consumes the capacity supplied by `_recordFill` from the order's shared `remaining` quantity. On the first fill, capacity starts at the signed `quantity`. Reverts with `MakingGtRemaining` if the fill exceeds it, and sets `isFilledOrCancelled` when the remaining capacity reaches zero.
 
 Parameters:
 
 ```java
 bytes32 orderHash // order hash
-Order order // order object
-uint256 makingAmount // making amount
+OrderIntent order // order being filled
+uint256 remainingAmount // capacity consumed: rounded-up signed-price quantity for BUY, shares for SELL
 ```
 
 Returns:
 
 ```java
-uint256 // remaining maker amount for order
+uint256 // remaining shared capacity in signed-quantity units
 ```
 
 ## `_updateTakingWithSurplus`

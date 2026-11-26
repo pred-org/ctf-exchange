@@ -98,11 +98,11 @@ contract MatchOrdersTest is BaseExchangeTest {
 
         // Ensure onchain state for orders is as expected
         // The taker order is partially filled
-        // For BUY orders, remaining is in taker amount terms
-        // Filled 49M maker amount = 49M * 100M / 60M = 81.67M taker amount
-        // Remaining = 100M - 81.67M = 18.33M
-        uint256 expectedTaking = takerOrderFillAmount * buy.takerAmount / buy.makerAmount;
-        uint256 expectedRemaining = buy.takerAmount - expectedTaking;
+        // For BUY orders, remaining is in taker amount terms, and the amount used rounds up
+        // Filled 49M maker amount = 49M * 100M / 60M = 81,666,666.67 taker amount, used as 81,666,667
+        // Remaining = 100M - 81,666,667 = 18,333,333
+        uint256 expectedUsed = (takerOrderFillAmount * buy.takerAmount + buy.makerAmount - 1) / buy.makerAmount;
+        uint256 expectedRemaining = buy.takerAmount - expectedUsed;
         assertEq(exchange.getOrderStatus(exchange.hashOrder(buy.order)).remaining, expectedRemaining);
         assertFalse(exchange.getOrderStatus(exchange.hashOrder(buy.order)).isFilledOrCancelled);
 

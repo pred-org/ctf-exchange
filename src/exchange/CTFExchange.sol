@@ -65,7 +65,9 @@ contract CTFExchange is
     /// @notice Matches a taker order against a list of maker orders
     /// @param takerOrder       - The active order to be matched
     /// @param makerOrders      - The array of maker orders to be matched against the active order
-    /// @param takerFillAmount  - The amount to fill on the taker order, always in terms of the maker amount
+    /// @param takerFillAmount  - The amount to fill on the taker order, always in terms of the maker amount. For a BUY
+    /// taker it is the most it may spend: it is settled and recorded on what the makers consume and the rest is
+    /// refunded. A SELL taker's whole amount is recorded.
     /// @param makerFillAmounts - The array of amounts to fill on the maker orders, always in terms of the maker amount
     /// @param takerFeeAmount   - The fee charged to the taker order, in collateral
     /// @param makerFeeAmounts  - The fees charged to the maker orders, in collateral
