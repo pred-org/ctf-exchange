@@ -57,6 +57,7 @@ abstract contract Registry is IRegistry {
     function _registerToken(uint256 token0, uint256 token1, bytes32 conditionId, bytes32 questionId) internal {
         if (token0 == token1 || (token0 == 0 || token1 == 0)) revert InvalidTokenId();
         if (registry[ token0].complement != 0 || registry[ token1].complement != 0) revert AlreadyRegistered();
+        if (questionIdToTokens[questionId].yesTokenId != 0) revert AlreadyRegistered();
 
         registry[ token0] = OutcomeToken({complement: token1, conditionId: conditionId});
         registry[ token1] = OutcomeToken({complement: token0, conditionId: conditionId});

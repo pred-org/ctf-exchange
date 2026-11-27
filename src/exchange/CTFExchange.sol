@@ -134,7 +134,10 @@ contract CTFExchange is
     /// @param complement   - The complement of the tokenId
     /// @param conditionId  - The CTF conditionId
     /// @param questionId   - The questionId associated with this token pair
-    function registerToken(uint256 token, uint256 complement, bytes32 conditionId, bytes32 questionId) external onlyAdmin {
+    function registerToken(uint256 token, uint256 complement, bytes32 conditionId, bytes32 questionId)
+        external
+        onlyMarketCreator
+    {
         _registerToken(token, complement, conditionId, questionId);
     }
 }

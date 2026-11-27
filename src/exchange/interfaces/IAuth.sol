@@ -4,6 +4,8 @@ pragma solidity <0.9.0;
 interface IAuthEE {
     error NotAdmin();
     error NotOperator();
+    error NotMarketCreator();
+    error InvalidMarketCreator();
 
     /// @notice Emitted when a new admin is added
     event NewAdmin(address indexed newAdminAddress, address indexed admin);
@@ -16,6 +18,12 @@ interface IAuthEE {
 
     /// @notice Emitted when an operator is removed
     event RemovedOperator(address indexed removedOperator, address indexed admin);
+
+    /// @notice Emitted when an admin adds a market creator
+    event NewMarketCreator(address indexed newMarketCreator, address indexed admin);
+
+    /// @notice Emitted when an admin removes a market creator
+    event RemovedMarketCreator(address indexed removedMarketCreator, address indexed admin);
 }
 
 interface IAuth is IAuthEE {
@@ -34,4 +42,10 @@ interface IAuth is IAuthEE {
     function renounceAdminRole() external;
 
     function renounceOperatorRole() external;
+
+    function isMarketCreator(address) external view returns (bool);
+
+    function addMarketCreator(address) external;
+
+    function removeMarketCreator(address) external;
 }

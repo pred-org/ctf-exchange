@@ -115,7 +115,7 @@ contract CTFExchangeTest is BaseExchangeTest {
     function testRegisterToken(uint256 _token0, uint256 _token1, uint256 _conditionId, bytes32 _questionId) public {
         vm.assume(
             _token0 != yes && _token0 != no && _token1 != yes && _token1 != no && _token1 != _token0 && _token0 > 0
-                && _token1 > 0
+                && _token1 > 0 && _questionId != questionID
         );
         bytes32 tokenConditionId = bytes32(_conditionId);
 
@@ -137,6 +137,16 @@ contract CTFExchangeTest is BaseExchangeTest {
 
         vm.expectRevert(AlreadyRegistered.selector);
         exchange.registerToken(no, yes, bytes32(0), bytes32(0));
+    }
+
+    /// A registered question keeps its tokens: registering new tokens under it reverts
+    function testRegisterTokenRevertsWhenQuestionAlreadyRegistered() public {
+        vm.expectRevert(AlreadyRegistered.selector);
+        vm.prank(admin);
+        exchange.registerToken(1001, 1002, bytes32(uint256(7)), questionID);
+
+        assertEq(exchange.getTokenIdByQuestion(questionID, true), yes, "yes token unchanged");
+        assertEq(exchange.getTokenIdByQuestion(questionID, false), no, "no token unchanged");
     }
 
     // TODO: Need to update the expected hash for new order struct
