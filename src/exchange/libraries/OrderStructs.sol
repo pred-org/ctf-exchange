@@ -28,7 +28,10 @@ struct Order {
     address taker;
     /// @notice Price at which the order is executed
     uint256 price;
-    /// @notice Quantity of the order to be executed
+    /// @notice Quantity of the order, in shares. For a SELL it is the number of shares to sell. For a BUY,
+    /// quantity x price (of the token bought) is the cash budget: fills are limited by the cash spent at the signed
+    /// price, so a better price can deliver more shares than quantity, and the order stays open until its budget
+    /// is spent
     uint256 quantity;
     /// @notice Question Id of the order
     bytes32 questionId;

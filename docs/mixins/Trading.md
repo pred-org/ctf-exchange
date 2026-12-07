@@ -226,6 +226,11 @@ Rounding BUY capacity up prevents repeated small fills from spending more than t
 
 For example, a BUY signed for $100 at a worst price of $0.50 has 200 signed-quantity units. If the makers take $60 at $0.40, it receives 150 shares but consumes 120 capacity units. The other $40 is refunded if it was supplied, and 80 capacity units remain, representing $40 at the signed price.
 
+Two consequences of a BUY being a cash budget rather than a share cap:
+
+- A BUY can receive **more shares than its signed `quantity`** when it fills at a better price than its signed price.
+- A BUY **stays open until its cash budget is spent**, even after it has received `quantity` shares. There is no on-chain cancel or expiry, so its remaining budget stays fillable on-chain; ending a BUY once the user has the shares it wanted is the order service's job.
+
 Returns `takingAmount`, the minimum taking amount corresponding to the executed `making` amount.
 
 ## `_calculateTakingAndValidateFee`
