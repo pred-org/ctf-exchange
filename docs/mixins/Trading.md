@@ -40,7 +40,7 @@ Requirements:
 
 - order signature is valid for order
 - order is not already filled
-- order's `maker` has not paused its account (`UserIsPaused`, see `UserPausable`)
+- neither the order's `maker` nor its `signer` has paused its account (`UserIsPaused`, see `UserPausable`)
 
 There is no on-chain cancel, nonce or expiry: a matched order can't be made to revert by cancelling or expiring it on-chain. Cancellation and expiry are handled off-chain.
 

@@ -2,7 +2,7 @@
 pragma solidity <0.9.0;
 
 interface IUserPausableEE {
-    /// @notice Thrown when an order's maker has paused its account
+    /// @notice Thrown when an order's maker or signer has paused its account
     error UserIsPaused();
 
     /// @notice Thrown when a user that is already paused, or has a pause scheduled, pauses again

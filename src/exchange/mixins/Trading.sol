@@ -42,8 +42,11 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         // Validate that the order can be filled
         if (orderStatus[orderHash].isFilledOrCancelled) revert OrderFilledOrCancelled();
 
-        // Validate that the user is not paused
-        if (isUserPaused(order.order.maker)) revert UserIsPaused();
+        // Validate that the user is not paused: the maker (the funds holder) and, for a proxy or Safe order, the EOA
+        // that signs for it, so a pause from the signing key also stops its wallet's orders
+        address maker = order.order.maker;
+        address signer = order.order.signer;
+        if (isUserPaused(maker) || (signer != maker && isUserPaused(signer))) revert UserIsPaused();
     }
 
     /// @notice Matches orders against each other
