@@ -100,7 +100,8 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
 
             // Charge the taker fee and transfer the order proceeds to the taker order maker.
             // The fee is capped on the collateral actually spent (BUY) or actually received (SELL).
-            taking = _settleTakerOrder(takerOrder, taking, takerFeeAmount, cashValue);
+            // takerFillAmount is the taker's shares for a SELL; a BUY's shares are the taking computed inside
+            taking = _settleTakerOrder(takerOrder, taking, takerFeeAmount, cashValue, takerFillAmount);
         }
 
         {
@@ -128,17 +129,22 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
     /// @param minTaking        - The minimum taking amount implied by the taker order's price
     /// @param fee              - The taker fee, in collateral
     /// @param cashValue        - Collateral actually spent (BUY) or actually received (SELL) by the taker
+    /// @param takerShares      - The taker's shares, used as the fee-cap share leg for a SELL (a BUY uses its taking)
     /// @return taking          - The taker's taking amount, including any surplus
-    function _settleTakerOrder(OrderIntent memory takerOrder, uint256 minTaking, uint256 fee, uint256 cashValue)
-        internal
-        returns (uint256 taking)
-    {
+    function _settleTakerOrder(
+        OrderIntent memory takerOrder,
+        uint256 minTaking,
+        uint256 fee,
+        uint256 cashValue,
+        uint256 takerShares
+    ) internal returns (uint256 taking) {
         (, uint256 takerAssetId) = _deriveAssetIds(takerOrder);
         taking = _updateTakingWithSurplus(minTaking, takerAssetId);
 
         if (takerOrder.side == Side.BUY) {
-            // BUY: the fee was pulled with the fill; it is paid out before the refund
-            validateFee(fee, cashValue);
+            // BUY: the fee was pulled with the fill; it is paid out before the refund. The cap is on the cash spent
+            // and the shares received (min of the two legs), so a BUY and its complementary SELL are capped the same.
+            validateFee(fee, _feeBasis(cashValue, taking));
             _chargeFee(address(this), fee);
 
             // Every share bought goes to the taker
@@ -146,7 +152,8 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         } else {
             // SELL: fee deducted from the collateral actually received
             if (fee > cashValue) revert FeeExceedsProceeds();
-            validateFee(fee, cashValue);
+            // Cap on the cash received and the shares sold (min of the two legs)
+            validateFee(fee, _feeBasis(cashValue, takerShares));
 
             _transfer(address(this), takerOrder.order.maker, takerAssetId, taking - fee);
             _chargeFee(address(this), fee);
@@ -300,6 +307,15 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
         _updateOrderStatus(orderHash, orderIntent, remainingAmount);
     }
 
+    /// @notice The fee cap basis for a trade: min(cash, shares - cash). A trade and its economic complement (a BUY of
+    /// one outcome at price p, or a SELL of the other at 1 - p) have the same basis, so they are capped identically.
+    /// @param cash   - The collateral leg of the trade (paid for a BUY, received for a SELL)
+    /// @param shares - The outcome-token leg of the trade
+    function _feeBasis(uint256 cash, uint256 shares) internal pure returns (uint256) {
+        uint256 complement = shares > cash ? shares - cash : 0;
+        return complement < cash ? complement : cash;
+    }
+
     function _calculateTakingAndValidateFee(OrderIntent memory orderIntent, uint256 making, uint256 fee)
         internal
         view
@@ -309,8 +325,11 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
 
         // Validate fee against max fee rate (reads storage only when fee is non-zero)
         if (fee != 0) {
-            uint256 cashValue = orderIntent.side == Side.BUY ? making : takingAmount;
-            _validateFeeWithMaxFeeRate(fee, cashValue, getMaxFeeRate());
+            // Cap on min(cash, shares - cash). For a BUY, making is the cash and takingAmount the shares; for a SELL
+            // they are reversed. This caps a fill and its complement the same, instead of on the side's raw cash.
+            uint256 cash = orderIntent.side == Side.BUY ? making : takingAmount;
+            uint256 shares = orderIntent.side == Side.BUY ? takingAmount : making;
+            _validateFeeWithMaxFeeRate(fee, _feeBasis(cash, shares), getMaxFeeRate());
         }
     }
 

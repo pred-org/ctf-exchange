@@ -226,10 +226,10 @@ contract ExchangeUsdcFeesPocTest is BaseExchangeTest {
         }
         if (kind == 2) {
             return (_buyYes(bobPK, 60_000_000, 100_000_000), _buyNo(carlaPK, 45_000_000, 100_000_000), 60_000_000,
-                45_000_000, 2_750_000, 2_250_000);
+                45_000_000, 2_250_000, 2_250_000);
         }
         return (_sellYes(bobPK, 100_000_000, 40_000_000), _sellNo(carlaPK, 100_000_000, 55_000_000), 100_000_000,
-            100_000_000, 2_250_000, 2_750_000);
+            100_000_000, 2_250_000, 2_250_000);
     }
 
     function _buyYes(uint256 pk, uint256 usdcAmount, uint256 shares) internal returns (OrderIntent memory) {

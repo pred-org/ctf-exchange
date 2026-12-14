@@ -94,19 +94,19 @@ contract MatchOrdersFeesTest is BaseExchangeTest {
         OrderIntent memory noBuy = _buyNo(carlaPK, 45_000_000, 100_000_000);
 
         vm.expectRevert(FeeExceedsMaxRate.selector);
-        _matchWithFees(yesBuy, _one(noBuy), 60_000_000, _u(45_000_000), 2_750_001, _u(2_250_000));
+        _matchWithFees(yesBuy, _one(noBuy), 60_000_000, _u(45_000_000), 2_250_001, _u(2_250_000));
         vm.expectRevert(FeeExceedsMaxRate.selector);
-        _matchWithFees(yesBuy, _one(noBuy), 60_000_000, _u(45_000_000), 2_750_000, _u(2_250_001));
+        _matchWithFees(yesBuy, _one(noBuy), 60_000_000, _u(45_000_000), 2_250_000, _u(2_250_001));
 
         Snap memory b = _snap();
-        _matchWithFees(yesBuy, _one(noBuy), 60_000_000, _u(45_000_000), 2_750_000, _u(2_250_000));
+        _matchWithFees(yesBuy, _one(noBuy), 60_000_000, _u(45_000_000), 2_250_000, _u(2_250_000));
         Snap memory a = _snap();
 
-        assertEq(_d(a.bobUsdc, b.bobUsdc), -57_750_000);
+        assertEq(_d(a.bobUsdc, b.bobUsdc), -57_250_000);
         assertEq(_d(a.bobYes, b.bobYes), 100_000_000);
         assertEq(_d(a.carlaUsdc, b.carlaUsdc), -47_250_000);
         assertEq(_d(a.carlaNo, b.carlaNo), 100_000_000);
-        assertEq(_d(a.recvUsdc, b.recvUsdc), 5_000_000);
+        assertEq(_d(a.recvUsdc, b.recvUsdc), 4_500_000);
         _assertSettledClean();
     }
 
@@ -117,19 +117,19 @@ contract MatchOrdersFeesTest is BaseExchangeTest {
         OrderIntent memory noSell = _sellNo(carlaPK, 100_000_000, 55_000_000);
 
         vm.expectRevert(FeeExceedsMaxRate.selector);
-        _matchWithFees(yesSell, _one(noSell), 100_000_000, _u(100_000_000), 2_250_001, _u(2_750_000));
+        _matchWithFees(yesSell, _one(noSell), 100_000_000, _u(100_000_000), 2_250_001, _u(2_250_000));
         vm.expectRevert(FeeExceedsMaxRate.selector);
-        _matchWithFees(yesSell, _one(noSell), 100_000_000, _u(100_000_000), 2_250_000, _u(2_750_001));
+        _matchWithFees(yesSell, _one(noSell), 100_000_000, _u(100_000_000), 2_250_000, _u(2_250_001));
 
         Snap memory b = _snap();
-        _matchWithFees(yesSell, _one(noSell), 100_000_000, _u(100_000_000), 2_250_000, _u(2_750_000));
+        _matchWithFees(yesSell, _one(noSell), 100_000_000, _u(100_000_000), 2_250_000, _u(2_250_000));
         Snap memory a = _snap();
 
-        assertEq(_d(a.carlaUsdc, b.carlaUsdc), 52_250_000);
+        assertEq(_d(a.carlaUsdc, b.carlaUsdc), 52_750_000);
         assertEq(_d(a.carlaNo, b.carlaNo), -100_000_000);
         assertEq(_d(a.bobUsdc, b.bobUsdc), 42_750_000);
         assertEq(_d(a.bobYes, b.bobYes), -100_000_000);
-        assertEq(_d(a.recvUsdc, b.recvUsdc), 5_000_000);
+        assertEq(_d(a.recvUsdc, b.recvUsdc), 4_500_000);
         _assertSettledClean();
     }
 
@@ -145,19 +145,19 @@ contract MatchOrdersFeesTest is BaseExchangeTest {
         OrderIntent memory yesBuy = _buyYes(bobPK, 60_000_000, 100_000_000);
         OrderIntent memory noBuy = _buyNo(carlaPK, 45_000_000, 100_000_000);
         vm.recordLogs();
-        _matchWithFees(yesBuy, _one(noBuy), 60_000_000, _u(45_000_000), 2_750_000, _u(2_250_000));
+        _matchWithFees(yesBuy, _one(noBuy), 60_000_000, _u(45_000_000), 2_250_000, _u(2_250_000));
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        _assertPulled(logs, bob, 60_000_000 + 2_750_000);
+        _assertPulled(logs, bob, 60_000_000 + 2_250_000);
         _assertPulled(logs, carla, 45_000_000 + 2_250_000);
         // Makers settle first, so the maker's fee is paid out before the taker's
-        _assertFeeTransfers(logs, address(exchange), 2_250_000, address(exchange), 2_750_000);
+        _assertFeeTransfers(logs, address(exchange), 2_250_000, address(exchange), 2_250_000);
 
         // MERGE: both sides SELL; both fees come out of the proceeds held by the Exchange
         OrderIntent memory yesSell = _sellYes(bobPK, 100_000_000, 40_000_000);
         OrderIntent memory noSell = _sellNo(carlaPK, 100_000_000, 55_000_000);
         vm.recordLogs();
-        _matchWithFees(yesSell, _one(noSell), 100_000_000, _u(100_000_000), 2_250_000, _u(2_750_000));
-        _assertFeeTransfers(vm.getRecordedLogs(), address(exchange), 2_750_000, address(exchange), 2_250_000); // maker, taker
+        _matchWithFees(yesSell, _one(noSell), 100_000_000, _u(100_000_000), 2_250_000, _u(2_250_000));
+        _assertFeeTransfers(vm.getRecordedLogs(), address(exchange), 2_250_000, address(exchange), 2_250_000); // maker, taker
         _assertSettledClean();
     }
 
@@ -248,8 +248,9 @@ contract MatchOrdersFeesTest is BaseExchangeTest {
         improveCents = bound(improveCents, 0, 99 - makerCents);
         uint256 cost = shares * makerCents / 100;
         uint256 limit = shares * (makerCents + improveCents) / 100;
-        takerFee = bound(takerFee, 0, cost * 500 / 10_000);
-        makerFee = bound(makerFee, 0, cost * 500 / 10_000);
+        // Cap basis is min(cash, shares - cash); cost < shares since makerCents <= 98. Inlined to limit stack depth.
+        takerFee = bound(takerFee, 0, (cost < shares - cost ? cost : shares - cost) * 500 / 10_000);
+        makerFee = bound(makerFee, 0, (cost < shares - cost ? cost : shares - cost) * 500 / 10_000);
         stray = bound(stray, 0, 1_000_000_000);
 
         OrderIntent memory buy = _buyYes(bobPK, limit, shares);
@@ -532,7 +533,9 @@ contract MatchOrdersFeesTest is BaseExchangeTest {
 
     /// The side is not signed: one LONG order at 0.40 is filled as a maker BUY YES, then as a maker SELL NO.
     /// Each fill's cap follows that fill's side.
-    function test_sameSignedOrder_buyThenSell_basisFollowsSide() public {
+    /// The same signed order filled as a BUY of one outcome at p or a SELL of the other at 1 - p is capped on the
+    /// same basis, min(p, 1 - p) per share, not on the side's raw cash. Here p = 0.40, so both legs cap on 0.40.
+    function test_sameSignedOrder_buyThenSell_symmetricBasis() public {
         OrderIntent memory asBuyYes = _buyYes(carlaPK, 40_000_000, 100_000_000);
         OrderIntent memory asSellNo = OrderIntent({
             tokenId: no,
@@ -543,18 +546,19 @@ contract MatchOrdersFeesTest is BaseExchangeTest {
         });
         bytes32 orderHash = exchange.hashOrder(asBuyYes.order);
 
-        // 40 shares as a maker BUY YES: basis is the 16 USDC paid, max fee 0.8
+        // 40 shares as a maker BUY YES at 0.40: basis min(16 paid, 24) = 16, max fee 0.8
         OrderIntent memory takerSellYes = _sellYes(bobPK, 40_000_000, 16_000_000);
         vm.expectRevert(FeeExceedsMaxRate.selector);
         _matchWithFees(takerSellYes, _one(asBuyYes), 40_000_000, _u(16_000_000), 0, _u(800_001));
         _matchWithFees(takerSellYes, _one(asBuyYes), 40_000_000, _u(16_000_000), 0, _u(800_000));
         assertEq(exchange.getOrderStatus(orderHash).remaining, 60_000_000);
 
-        // The other 60 shares as a maker SELL NO: basis is the 36 USDC received, max fee 1.8
+        // The other 60 shares as a maker SELL NO at 0.60: basis min(36 received, 24) = 24, max fee 1.2 (not 1.8),
+        // i.e. the same 0.40 per-share basis as the BUY leg, so the complementary fill is not capped more loosely.
         OrderIntent memory takerBuyNo = _buyNo(bobPK, 36_000_000, 60_000_000);
         vm.expectRevert(FeeExceedsMaxRate.selector);
-        _matchWithFees(takerBuyNo, _one(asSellNo), 36_000_000, _u(60_000_000), 0, _u(1_800_001));
-        _matchWithFees(takerBuyNo, _one(asSellNo), 36_000_000, _u(60_000_000), 0, _u(1_800_000));
+        _matchWithFees(takerBuyNo, _one(asSellNo), 36_000_000, _u(60_000_000), 0, _u(1_200_001));
+        _matchWithFees(takerBuyNo, _one(asSellNo), 36_000_000, _u(60_000_000), 0, _u(1_200_000));
         assertTrue(exchange.getOrderStatus(orderHash).isFilledOrCancelled);
         _assertSettledClean();
     }
@@ -665,7 +669,7 @@ contract MatchOrdersFeesTest is BaseExchangeTest {
                 _buyNo(carlaPK, 45_000_000, 100_000_000),
                 60_000_000,
                 45_000_000,
-                2_750_000,
+                2_250_000,
                 2_250_000
             );
         }
@@ -675,7 +679,7 @@ contract MatchOrdersFeesTest is BaseExchangeTest {
             100_000_000,
             100_000_000,
             2_250_000,
-            2_750_000
+            2_250_000
         );
     }
 
