@@ -32,14 +32,14 @@ abstract contract Fees is IFees {
 
     /// @notice Validates that the fee does not exceed the maximum allowed rate
     /// @param fee       - The fee amount being charged, denominated in collateral
-    /// @param cashValue - The value of the trade, denominated in collateral
+    /// @param cashValue - The collateral basis the cap is applied to; callers pass min(cash, shares - cash)
     function validateFee(uint256 fee, uint256 cashValue) public view override {
         _validateFeeWithMaxFeeRate(fee, cashValue, maxFeeRateBps);
     }
 
     /// @notice Validates that the fee does not exceed the specified maximum fee rate
     /// @param fee           - The fee amount being charged, denominated in collateral
-    /// @param cashValue     - The value of the trade, denominated in collateral
+    /// @param cashValue     - The collateral basis the cap is applied to; callers pass min(cash, shares - cash)
     /// @param maxFeeRate    - The maximum fee rate allowed in basis points
     function _validateFeeWithMaxFeeRate(uint256 fee, uint256 cashValue, uint256 maxFeeRate) internal pure override {
         if (fee == 0) return;

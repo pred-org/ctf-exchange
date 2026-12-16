@@ -99,7 +99,8 @@ abstract contract Trading is IFees, ITrading, IHashing, IRegistry, ISignatures, 
             taking = _recordFill(orderHash, takerOrder, executed, 0);
 
             // Charge the taker fee and transfer the order proceeds to the taker order maker.
-            // The fee is capped on the collateral actually spent (BUY) or actually received (SELL).
+            // The fee is capped on min(cash, shares - cash): the cash actually spent (BUY) or received (SELL) and the
+            // shares traded, so a fill and its complement are capped the same.
             // takerFillAmount is the taker's shares for a SELL; a BUY's shares are the taking computed inside
             taking = _settleTakerOrder(takerOrder, taking, takerFeeAmount, cashValue, takerFillAmount);
         }

@@ -26,6 +26,7 @@ abstract contract IFees is IFeesEE {
 
     function getMaxFeeRate() public view virtual returns (uint256);
 
+    /// @param cashValue - The collateral basis the cap is applied to; callers pass min(cash, shares - cash)
     function validateFee(uint256 fee, uint256 cashValue) public view virtual;
 
     function _validateFeeWithMaxFeeRate(uint256 fee, uint256 cashValue, uint256 maxFeeRate) internal pure virtual;
